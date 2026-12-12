@@ -1,153 +1,198 @@
-//! Spiele, Nachrichten und ihre Speicherung als JSON-Dateien.
+//! Games, messages and their storage as JSON files.
 //!
-//! Jedes Spiel liegt in `spiele\<start>.json`. Die Dateien sind die einzige Quelle
-//! für die Statistik; die Statistikseite liest sie bei jedem Aufruf neu.
+//! Each game is stored in `games\<start>.json`. These files are the only source for
+//! the statistics; the statistics page reads them again on every request. Files with
+//! the old German field names are still read (aliases) and written in English.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-pub enum Bewertung {
-    Positiv,
-    Negativ,
+pub enum Rating {
+    #[serde(alias = "positiv")]
+    Positive,
+    #[serde(alias = "negativ")]
+    Negative,
     Neutral,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Nachricht {
-    /// Eindeutige Kennung innerhalb des Spiels.
+pub struct Message {
+    /// Unique id within the game.
     pub uid: u64,
-    /// Kennung zum Wiedererkennen (Client-ID oder normalisierter OCR-Text).
-    pub schluessel: String,
-    pub zeit_ms: i64,
-    /// "champselect", "ingame" oder "postgame".
-    pub quelle: String,
-    pub absender: String,
+    /// Key for recognizing a message again (client id or normalized OCR text).
+    #[serde(alias = "schluessel")]
+    pub key: String,
+    #[serde(alias = "zeit_ms")]
+    pub time_ms: i64,
+    /// "champselect", "ingame" or "postgame".
+    #[serde(alias = "quelle")]
+    pub source: String,
+    #[serde(alias = "absender")]
+    pub sender: String,
     pub text: String,
-    #[serde(default)]
-    pub eigene: bool,
-    pub bewertung: Option<Bewertung>,
-    #[serde(default)]
-    pub toxisch: bool,
-    /// Englische Übersetzung fremdsprachiger Beleidigungen.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub uebersetzung: Option<String>,
+    #[serde(default, alias = "eigene")]
+    pub own: bool,
+    #[serde(alias = "bewertung")]
+    pub rating: Option<Rating>,
+    #[serde(default, alias = "toxisch")]
+    pub toxic: bool,
+    /// English translation of insults in other languages.
+    #[serde(default, alias = "uebersetzung", skip_serializing_if = "Option::is_none")]
+    pub translation: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Spiel {
-    /// Dateiname ohne Endung, z. B. "2026-12-12_20-15-03".
+pub struct Game {
+    /// File name without extension, e.g. "2026-12-12_20-15-03".
     pub id: String,
     pub start_ms: i64,
-    pub ende_ms: Option<i64>,
-    /// "sieg", "niederlage", "abgebrochen" oder null (unbekannt / läuft).
-    pub ergebnis: Option<String>,
+    #[serde(alias = "ende_ms")]
+    pub end_ms: Option<i64>,
+    /// "win", "loss", "cancelled" or null (unknown / running).
+    #[serde(alias = "ergebnis")]
+    pub result: Option<String>,
     #[serde(default)]
     pub champion: String,
-    #[serde(default)]
-    pub spiel_id: i64,
-    #[serde(default)]
-    pub naechste_uid: u64,
-    pub nachrichten: Vec<Nachricht>,
+    #[serde(default, alias = "spiel_id")]
+    pub game_id: i64,
+    #[serde(default, alias = "naechste_uid")]
+    pub next_uid: u64,
+    #[serde(alias = "nachrichten")]
+    pub messages: Vec<Message>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
-pub struct Zaehler {
-    pub positiv: u32,
-    pub negativ: u32,
+pub struct Counts {
+    pub positive: u32,
+    pub negative: u32,
     pub neutral: u32,
-    pub toxisch: u32,
-    pub offen: u32,
+    pub toxic: u32,
+    pub pending: u32,
 }
 
-impl Spiel {
-    pub fn neu() -> Spiel {
-        let jetzt = chrono::Local::now();
-        Spiel {
-            id: jetzt.format("%Y-%m-%d_%H-%M-%S").to_string(),
-            start_ms: jetzt.timestamp_millis(),
-            ende_ms: None,
-            ergebnis: None,
+impl Game {
+    pub fn new() -> Game {
+        let now = chrono::Local::now();
+        Game {
+            id: now.format("%Y-%m-%d_%H-%M-%S").to_string(),
+            start_ms: now.timestamp_millis(),
+            end_ms: None,
+            result: None,
             champion: String::new(),
-            spiel_id: 0,
-            naechste_uid: 0,
-            nachrichten: Vec::new(),
+            game_id: 0,
+            next_uid: 0,
+            messages: Vec::new(),
         }
     }
 
-    pub fn hinzufuegen(&mut self, schluessel: String, zeit_ms: i64, quelle: &str, absender: String, text: String, eigene: bool) {
-        let uid = self.naechste_uid;
-        self.naechste_uid += 1;
-        self.nachrichten.push(Nachricht {
+    pub fn add(&mut self, key: String, time_ms: i64, source: &str, sender: String, text: String, own: bool) {
+        let uid = self.next_uid;
+        self.next_uid += 1;
+        self.messages.push(Message {
             uid,
-            schluessel,
-            zeit_ms,
-            quelle: quelle.into(),
-            absender,
+            key,
+            time_ms,
+            source: source.into(),
+            sender,
             text,
-            eigene,
-            bewertung: None,
-            toxisch: false,
-            uebersetzung: None,
+            own,
+            rating: None,
+            toxic: false,
+            translation: None,
         });
     }
 
-    pub fn hat_schluessel(&self, s: &str) -> bool {
-        self.nachrichten.iter().any(|n| n.schluessel == s)
+    pub fn has_key(&self, key: &str) -> bool {
+        self.messages.iter().any(|n| n.key == key)
     }
 
-    pub fn zaehler(&self) -> Zaehler {
-        let mut z = Zaehler::default();
-        for n in &self.nachrichten {
-            match n.bewertung {
-                Some(Bewertung::Positiv) => z.positiv += 1,
-                Some(Bewertung::Negativ) => z.negativ += 1,
-                Some(Bewertung::Neutral) => z.neutral += 1,
-                None => z.offen += 1,
+    pub fn counts(&self) -> Counts {
+        let mut c = Counts::default();
+        for m in &self.messages {
+            match m.rating {
+                Some(Rating::Positive) => c.positive += 1,
+                Some(Rating::Negative) => c.negative += 1,
+                Some(Rating::Neutral) => c.neutral += 1,
+                None => c.pending += 1,
             }
-            if n.toxisch {
-                z.toxisch += 1;
+            if m.toxic {
+                c.toxic += 1;
             }
         }
-        z
+        c
     }
 
-    pub fn pfad(&self) -> PathBuf {
-        crate::config::datenordner().join("spiele").join(format!("{}.json", self.id))
+    /// Time of the last message, or the start if there is none.
+    pub fn last_activity(&self) -> i64 {
+        self.messages.iter().map(|m| m.time_ms).max().unwrap_or(0).max(self.start_ms)
     }
 
-    pub fn speichern(&self) {
-        let pfad = self.pfad();
-        let tmp = pfad.with_extension("json.tmp");
+    pub fn path(&self) -> PathBuf {
+        crate::config::data_dir().join("games").join(format!("{}.json", self.id))
+    }
+
+    pub fn save(&self) {
+        let path = self.path();
+        let tmp = path.with_extension("json.tmp");
         match serde_json::to_string_pretty(self) {
             Ok(s) => {
                 if std::fs::write(&tmp, s).is_ok() {
-                    let _ = std::fs::rename(&tmp, &pfad);
+                    let _ = std::fs::rename(&tmp, &path);
                 }
             }
-            Err(e) => crate::config::log(&format!("Speichern fehlgeschlagen: {e}")),
+            Err(e) => crate::config::log(&format!("Saving failed: {e}")),
         }
     }
 
-    pub fn loeschen(&self) {
-        let _ = std::fs::remove_file(self.pfad());
+    pub fn delete(&self) {
+        let _ = std::fs::remove_file(self.path());
+    }
+
+    /// Result values from older versions (German) in English.
+    fn migrate(&mut self) {
+        let english = match self.result.as_deref() {
+            Some("sieg") => "win",
+            Some("niederlage") => "loss",
+            Some("abgebrochen") => "cancelled",
+            _ => return,
+        };
+        self.result = Some(english.into());
     }
 }
 
-/// Alle gespeicherten Spiele, älteste zuerst.
-pub fn alle_spiele() -> Vec<Spiel> {
-    let ordner = crate::config::datenordner().join("spiele");
-    let mut spiele: Vec<Spiel> = std::fs::read_dir(ordner)
+/// Rewrites game files from older versions (German field names) in English. Runs once at start.
+pub fn migrate_files() {
+    let dir = crate::config::data_dir().join("games");
+    for e in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let Ok(s) = std::fs::read_to_string(e.path()) else { continue };
+        if !s.contains("\"nachrichten\"") {
+            continue;
+        }
+        if let Ok(mut g) = serde_json::from_str::<Game>(&s) {
+            g.migrate();
+            g.save();
+        }
+    }
+}
+
+/// All stored games, oldest first.
+pub fn all_games() -> Vec<Game> {
+    let dir = crate::config::data_dir().join("games");
+    let mut games: Vec<Game> = std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .filter(|e| e.path().extension().map(|x| x == "json").unwrap_or(false))
         .filter_map(|e| std::fs::read_to_string(e.path()).ok())
-        .filter_map(|s| serde_json::from_str::<Spiel>(&s).ok())
+        .filter_map(|s| serde_json::from_str::<Game>(&s).ok())
         .collect();
-    spiele.sort_by_key(|s| s.start_ms);
-    spiele
+    for g in &mut games {
+        g.migrate();
+    }
+    games.sort_by_key(|g| g.start_ms);
+    games
 }
 
 #[cfg(test)]
@@ -155,15 +200,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zaehlen() {
-        let mut s = Spiel::neu();
-        s.hinzufuegen("a".into(), 0, "ingame", "x".into(), "gg wp".into(), false);
-        s.hinzufuegen("b".into(), 0, "ingame", "y".into(), "noob".into(), false);
-        s.nachrichten[0].bewertung = Some(Bewertung::Positiv);
-        s.nachrichten[1].bewertung = Some(Bewertung::Negativ);
-        s.nachrichten[1].toxisch = true;
-        let z = s.zaehler();
-        assert_eq!((z.positiv, z.negativ, z.toxisch, z.offen), (1, 1, 1, 0));
-        assert!(s.hat_schluessel("a"));
+    fn counting() {
+        let mut g = Game::new();
+        g.add("a".into(), 0, "ingame", "x".into(), "gg wp".into(), false);
+        g.add("b".into(), 0, "ingame", "y".into(), "noob".into(), false);
+        g.messages[0].rating = Some(Rating::Positive);
+        g.messages[1].rating = Some(Rating::Negative);
+        g.messages[1].toxic = true;
+        let c = g.counts();
+        assert_eq!((c.positive, c.negative, c.toxic, c.pending), (1, 1, 1, 0));
+        assert!(g.has_key("a"));
+    }
+
+    #[test]
+    fn reads_old_german_files() {
+        let old = r#"{"id":"x","start_ms":1,"ende_ms":2,"ergebnis":"sieg","spiel_id":5,"naechste_uid":1,
+            "nachrichten":[{"uid":0,"schluessel":"k","zeit_ms":1,"quelle":"ingame","absender":"a","text":"idiot",
+            "eigene":false,"bewertung":"negativ","toxisch":true,"uebersetzung":"idiot"}]}"#;
+        let mut g: Game = serde_json::from_str(old).unwrap();
+        g.migrate();
+        assert_eq!(g.result.as_deref(), Some("win"));
+        assert_eq!(g.end_ms, Some(2));
+        assert_eq!(g.messages[0].rating, Some(Rating::Negative));
+        assert!(g.messages[0].toxic);
+        assert!(serde_json::to_string(&g).unwrap().contains("\"messages\""));
     }
 }

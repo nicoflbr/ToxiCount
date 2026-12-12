@@ -9,7 +9,7 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 - Words hidden by League's profanity filter show up as `[censored]` and are rated as toxic. Turning the filter off gives more accurate ratings.
 
 ## Rating
-Batched through the Claude Code CLI (model `sonnet`, configurable via `claude_modell` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag.
+Batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag.
 
 One-time setup, because the CLI has to run without an interactive login:
 ```powershell
@@ -21,34 +21,41 @@ $t = Read-Host "Paste token"; [Environment]::SetEnvironmentVariable('CLAUDE_CODE
 ```
 Then restart the tool. If rating fails, messages stay pending and are rated later.
 
+The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --strict-mcp-config --setting-sources ""`): chat messages come from other players, so instructions hidden in them cannot make it run anything.
+
 ## Usage
 - Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
 - **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
-- Data and settings: `Documents\ToxiCount` (`config.json`, `spiele\*.json`, `log.txt`).
+- Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `log.txt`).
 
 ## Autostart with League
-Run once: `toxicount.exe --install-autostart`. This copies the program to `Documents\ToxiCount\programm` and adds a watcher to Windows autostart. The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
+Run once: `toxicount.exe --install-autostart`. This copies the program to `Documents\ToxiCount\app` and adds a watcher to Windows autostart. The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
 
 ## Images
-After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\bilder`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
+After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\images`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
 
 ## Badges
-Milestones for insults collected and positive messages (10, 20, 30, 50, 100, 200, 500, 1000 ... 100000) and for games tracked and clean games without toxic messages (1, 5, 10, 25 ... 1000). Each tier is a badge (bronze, silver, gold, platinum, diamond). The overlay announces new badges, a story-format badge image is saved to `bilder\badges`, and the statistics page shows all badges; click one to export it.
+Milestones for insults collected and positive messages (10, 20, 30, 50, 100, 200, 500, 1000 ... 100000) and for games tracked and clean games without toxic messages (1, 5, 10, 25 ... 1000). Each tier is a badge (bronze, silver, gold, platinum, diamond). The overlay announces new badges, a story-format badge image is saved to `images\badges`, and the statistics page shows all badges; click one to export it.
 
 ## Images on your phone
-ToxiCount serves the exported images in your local Wi-Fi (port 8772, `handy_aktiv` / `handy_port` in `config.json`). Every export shows a QR code; **Images on phone** on the statistics page shows a QR code for a gallery of all images. The address contains a random key that changes on every start. Windows may ask once whether to allow ToxiCount in the firewall: allow it for private networks.
+ToxiCount serves the exported images in your local Wi-Fi (port 8772, `phone_enabled` / `phone_port` in `config.json`). Every export shows a QR code; **Images on phone** on the statistics page shows a QR code for a gallery of all images. The address contains a random key that changes on every start. Windows may ask once whether to allow ToxiCount in the firewall: allow it for private networks.
 
-## Check modes (result in `pruefung.txt` in the data folder)
+## Check modes (result in `check.txt` in the data folder)
 | Command | Checks |
 |---|---|
 | `toxicount.exe --client-test` | Connection to the League client |
 | `toxicount.exe --claude-test` | Rating through the Claude CLI |
-| `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_letztes.bmp` |
+| `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_last.bmp` |
 | `toxicount.exe --ocr-test-full` | Text recognition on the whole screen |
-| `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_verlauf.txt` and shows which messages would be counted |
+| `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` and shows which messages would be counted |
 
 ## Tuning OCR
-Set `ocr_bereich` in `config.json` (fractions of the screen size) to the chat box. `ocr_schwelle` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_verlauf.txt`) to the data folder.
+Set `ocr_region` in `config.json` (fractions of the screen size) to the chat box. `ocr_threshold` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_history.txt`) to the data folder.
+
+## Security
+- The statistics page only listens on `127.0.0.1` and only answers requests addressed to `127.0.0.1` or `localhost` (protection against DNS rebinding).
+- The phone server only serves PNG files from the image folder, and only with the random key in the address.
+- Data from older versions (German folder and field names) is migrated automatically on start.
 
 ## Building
 Rust (GNU toolchain) plus MinGW for `dlltool`:

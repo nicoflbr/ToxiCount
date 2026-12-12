@@ -6,85 +6,85 @@
 <title>ToxiCount</title>
 <style>
   :root {
-    --bg: #0f1117; --karte: #181b24; --rand: #262a36; --text: #e6e8ee; --leise: #8a90a2;
-    --pos: #3fb37f; --neg: #e5534b; --neu: #6b7385; --tox: #c13cff; --akzent: #c8aa6e;
+    --bg: #0f1117; --card: #181b24; --border: #262a36; --text: #e6e8ee; --muted: #8a90a2;
+    --pos: #3fb37f; --neg: #e5534b; --neu: #6b7385; --tox: #c13cff; --accent: #c8aa6e;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
-  header { padding: 18px 28px; border-bottom: 1px solid var(--rand); display: flex; align-items: baseline; gap: 16px; }
-  header h1 { margin: 0; font-size: 18px; font-weight: 600; color: var(--akzent); }
-  header span { color: var(--leise); }
+  header { padding: 18px 28px; border-bottom: 1px solid var(--border); display: flex; align-items: baseline; gap: 16px; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; color: var(--accent); }
+  header span { color: var(--muted); }
   main { padding: 22px 28px; max-width: 1200px; margin: 0 auto; }
   h2 { font-size: 15px; font-weight: 600; margin: 28px 0 12px; }
-  .kacheln { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  .kachel { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; padding: 14px 16px; }
-  .kachel .wert { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .kachel .name { color: var(--leise); font-size: 12px; }
-  .karte { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; padding: 16px; }
-  .zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  @media (max-width: 800px) { .zwei { grid-template-columns: 1fr; } }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .tile { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px 16px; }
+  .tile .value { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .tile .name { color: var(--muted); font-size: 12px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 800px) { .two { grid-template-columns: 1fr; } }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rand); }
-  th { color: var(--leise); font-weight: 500; font-size: 12px; }
-  #liste tr { cursor: pointer; }
-  #liste tr:hover { background: #1f2330; }
-  tr.aktiv { background: #232838; }
-  .pos { color: var(--pos); } .neg { color: var(--neg); } .tox { color: var(--tox); } .leise { color: var(--leise); }
-  .marke { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; }
-  .sieg { background: #1c3a2c; color: var(--pos); } .niederlage { background: #3d1f1e; color: var(--neg); }
-  .abgebrochen, .unbekannt { background: #2a2e3a; color: var(--leise); } .laeuft { background: #3a3220; color: var(--akzent); }
-  .nachricht { padding: 6px 10px; border-left: 3px solid var(--neu); margin: 4px 0; background: #14171f; border-radius: 0 4px 4px 0; }
-  .nachricht.positiv { border-color: var(--pos); } .nachricht.negativ { border-color: var(--neg); }
-  .nachricht.toxisch { border-color: var(--tox); background: #24152c; }
-  .nachricht .kopf { font-size: 11px; color: var(--leise); }
-  .leer { color: var(--leise); padding: 20px; text-align: center; }
-  svg text { fill: var(--leise); font-size: 11px; }
-  .legende { display: flex; gap: 14px; font-size: 12px; color: var(--leise); margin-top: 6px; }
-  .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
-  .balken { height: 10px; border-radius: 5px; overflow: hidden; display: flex; background: var(--rand); }
-  .balken div { height: 100%; }
-  .knopf { display: inline-block; padding: 3px 12px; border: 1px solid var(--rand); border-radius: 6px; color: var(--akzent); text-decoration: none; font-size: 12px; font-weight: 500; margin-left: 10px; vertical-align: 1px; }
-  .knopf:hover { background: #232838; }
-  .knopf.laeuft { color: var(--leise); pointer-events: none; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  #list tr { cursor: pointer; }
+  #list tr:hover { background: #1f2330; }
+  tr.active { background: #232838; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .tox { color: var(--tox); } .muted { color: var(--muted); }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; }
+  .win { background: #1c3a2c; color: var(--pos); } .loss { background: #3d1f1e; color: var(--neg); }
+  .cancelled, .unknown { background: #2a2e3a; color: var(--muted); } .live { background: #3a3220; color: var(--accent); }
+  .message { padding: 6px 10px; border-left: 3px solid var(--neu); margin: 4px 0; background: #14171f; border-radius: 0 4px 4px 0; }
+  .message.positive { border-color: var(--pos); } .message.negative { border-color: var(--neg); }
+  .message.toxic { border-color: var(--tox); background: #24152c; }
+  .message .head { font-size: 11px; color: var(--muted); }
+  .empty { color: var(--muted); padding: 20px; text-align: center; }
+  svg text { fill: var(--muted); font-size: 11px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .bar { height: 10px; border-radius: 5px; overflow: hidden; display: flex; background: var(--border); }
+  .bar div { height: 100%; }
+  .button { display: inline-block; padding: 3px 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); text-decoration: none; font-size: 12px; font-weight: 500; margin-left: 10px; vertical-align: 1px; }
+  .button:hover { background: #232838; }
+  .button.busy { color: var(--muted); pointer-events: none; }
   .badges { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
-  .badges .karte b { display: block; } .badges .wert { font-size: 13px; color: var(--leise); margin-bottom: 8px; }
-  .medaillen { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 74px; }
-  .medaille { cursor: pointer; border-radius: 8px; padding: 2px; } .medaille:hover { background: #232838; }
-  .ziel { font-size: 12px; color: var(--leise); margin-top: 8px; }
-  #teilen { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; z-index: 10; }
-  #teilen .karte { width: 380px; text-align: center; } #teilen svg.qr { width: 220px; height: 220px; background: #fff; padding: 12px; border-radius: 8px; }
-  #teilen img { max-width: 100%; max-height: 220px; border-radius: 6px; margin-bottom: 10px; }
+  .badges .card b { display: block; } .badges .value { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .medals { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 74px; }
+  .medal { cursor: pointer; border-radius: 8px; padding: 2px; } .medal:hover { background: #232838; }
+  .goal { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  #share { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #share .card { width: 380px; text-align: center; } #share svg.qr { width: 220px; height: 220px; background: #fff; padding: 12px; border-radius: 8px; }
+  #share img { max-width: 100%; max-height: 220px; border-radius: 6px; margin-bottom: 10px; }
 </style>
 </head>
 <body>
-<header><h1>ToxiCount</h1><span id="stand"></span></header>
+<header><h1>ToxiCount</h1><span id="status"></span></header>
 <main>
   <section>
-    <h2>All games <a class="knopf" href="/api/export" data-export>Export PNG (story)</a> <a class="knopf" href="#" id="handy">Images on phone</a></h2>
-    <div class="kacheln" id="gesamt"></div>
+    <h2>All games <a class="button" href="/api/export" data-export>Export PNG (story)</a> <a class="button" href="#" id="phone">Images on phone</a></h2>
+    <div class="tiles" id="overall"></div>
   </section>
 
   <section>
     <h2>Trend per game</h2>
-    <div class="karte">
-      <div id="verlauf"></div>
-      <div class="legende">
+    <div class="card">
+      <div id="trend"></div>
+      <div class="legend">
         <span><i style="background:var(--pos)"></i>positive</span>
         <span><i style="background:var(--neg)"></i>negative</span>
         <span><i style="background:var(--tox)"></i>of which toxic</span>
-        <span><i style="background:var(--akzent)"></i>share positive (rolling, 5 games)</span>
+        <span><i style="background:var(--accent)"></i>share positive (rolling, 5 games)</span>
       </div>
     </div>
   </section>
 
   <section>
     <h2>Mood and result</h2>
-    <div class="zwei" id="vergleich"></div>
+    <div class="two" id="compare"></div>
   </section>
 
   <section>
     <h2>Top 10 insults</h2>
-    <div class="karte" id="top"></div>
+    <div class="card" id="top"></div>
   </section>
 
   <section>
@@ -94,235 +94,234 @@
 
   <section>
     <h2>Games</h2>
-    <div class="zwei">
-      <div class="karte" style="padding:0">
+    <div class="two">
+      <div class="card" style="padding:0">
         <table>
           <thead><tr><th>Date</th><th>Result</th><th>Champion</th><th class="pos">+</th><th class="neg">&minus;</th><th class="tox">Tox</th></tr></thead>
-          <tbody id="liste"></tbody>
+          <tbody id="list"></tbody>
         </table>
       </div>
-      <div class="karte" id="detail"><div class="leer">Click a game in the list</div></div>
+      <div class="card" id="detail"><div class="empty">Click a game in the list</div></div>
     </div>
   </section>
 </main>
-<div id="teilen"><div class="karte" id="teilen-inhalt"></div></div>
+<div id="share"><div class="card" id="share-content"></div></div>
 <script src="/badges.js"></script>
 <script>
-let daten = { spiele: [], laufend: null };
-let auswahl = null;
+let data = { games: [], running: null };
+let selected = null;
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-const datum = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
-const uhr = ms => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-const quelleText = { champselect: "Champ select", ingame: "In game", postgame: "Post game" };
+const dateTime = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const clock = ms => new Date(ms).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const sourceText = { champselect: "Champ select", ingame: "In game", postgame: "Post game" };
 
-function zaehlen(spiel) {
-  const z = { positiv: 0, negativ: 0, neutral: 0, toxisch: 0, offen: 0 };
-  for (const n of spiel.nachrichten) {
-    if (n.bewertung) z[n.bewertung]++; else z.offen++;
-    if (n.toxisch) z.toxisch++;
+function count(game) {
+  const c = { positive: 0, negative: 0, neutral: 0, toxic: 0, pending: 0 };
+  for (const m of game.messages) {
+    if (m.rating) c[m.rating]++; else c.pending++;
+    if (m.toxic) c.toxic++;
   }
-  return z;
+  return c;
 }
 
-function ergebnisMarke(spiel) {
-  if (spiel.id === daten.laufend) return '<span class="marke laeuft">live</span>';
-  const e = spiel.ergebnis || "unbekannt";
-  const text = { sieg: "Win", niederlage: "Loss", abgebrochen: "cancelled", unbekannt: "unknown" }[e] || e;
-  return `<span class="marke ${e}">${text}</span>`;
+function resultPill(game) {
+  if (game.id === data.running) return '<span class="pill live">live</span>';
+  const r = game.result || "unknown";
+  const text = { win: "Win", loss: "Loss", cancelled: "cancelled", unknown: "unknown" }[r] || r;
+  return `<span class="pill ${r}">${text}</span>`;
 }
 
-function gesamt() {
-  const echte = daten.spiele.filter(s => s.ergebnis !== "abgebrochen");
-  const s = { positiv: 0, negativ: 0, neutral: 0, toxisch: 0, offen: 0 };
-  for (const sp of echte) { const z = zaehlen(sp); for (const k in s) s[k] += z[k]; }
-  const bewertet = s.positiv + s.negativ;
-  const anteil = bewertet ? Math.round(100 * s.positiv / bewertet) : null;
-  const kachel = (wert, name, klasse = "") => `<div class="kachel"><div class="wert ${klasse}">${wert}</div><div class="name">${name}</div></div>`;
-  document.getElementById("gesamt").innerHTML =
-    kachel(echte.length, "Games") +
-    kachel(s.positiv, "positive messages", "pos") +
-    kachel(s.negativ, "negative messages", "neg") +
-    kachel(s.toxisch, "of which toxic", "tox") +
-    kachel(anteil === null ? "-" : anteil + " %", "share positive (excl. neutral)") +
-    kachel(s.neutral, "neutral (info, calls)", "leise") +
-    (s.offen ? kachel(s.offen, "not rated yet", "leise") : "");
+function overall() {
+  const real = data.games.filter(g => g.result !== "cancelled");
+  const s = { positive: 0, negative: 0, neutral: 0, toxic: 0, pending: 0 };
+  for (const g of real) { const c = count(g); for (const k in s) s[k] += c[k]; }
+  const rated = s.positive + s.negative;
+  const share = rated ? Math.round(100 * s.positive / rated) : null;
+  const tile = (value, name, cls = "") => `<div class="tile"><div class="value ${cls}">${value}</div><div class="name">${name}</div></div>`;
+  document.getElementById("overall").innerHTML =
+    tile(real.length, "Games") +
+    tile(s.positive, "positive messages", "pos") +
+    tile(s.negative, "negative messages", "neg") +
+    tile(s.toxic, "of which toxic", "tox") +
+    tile(share === null ? "-" : share + " %", "share positive (excl. neutral)") +
+    tile(s.neutral, "neutral (info, calls)", "muted") +
+    (s.pending ? tile(s.pending, "not rated yet", "muted") : "");
 }
 
-function verlauf() {
-  const sp = daten.spiele.filter(s => s.ergebnis !== "abgebrochen").slice(-40);
-  const el = document.getElementById("verlauf");
-  if (!sp.length) { el.innerHTML = '<div class="leer">No games recorded yet</div>'; return; }
-  const B = 1100, H = 220, L = 34, U = 24, O = 10;
-  const zs = sp.map(zaehlen);
-  const max = Math.max(4, ...zs.map(z => Math.max(z.positiv, z.negativ)));
-  const schritt = (B - L) / sp.length, bw = Math.max(3, Math.min(14, schritt / 2 - 2));
-  const y = v => O + (H - O - U) * (1 - v / max);
-  let svg = `<svg viewBox="0 0 ${B} ${H}" width="100%" role="img" aria-label="Positive and negative messages per game">`;
+function trend() {
+  const games = data.games.filter(g => g.result !== "cancelled").slice(-40);
+  const el = document.getElementById("trend");
+  if (!games.length) { el.innerHTML = '<div class="empty">No games recorded yet</div>'; return; }
+  const W = 1100, H = 220, L = 34, B = 24, T = 10;
+  const cs = games.map(count);
+  const max = Math.max(4, ...cs.map(c => Math.max(c.positive, c.negative)));
+  const step = (W - L) / games.length, bw = Math.max(3, Math.min(14, step / 2 - 2));
+  const y = v => T + (H - T - B) * (1 - v / max);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Positive and negative messages per game">`;
   for (let i = 0; i <= 4; i++) {
     const v = Math.round(max * i / 4);
-    svg += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="#262a36"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+    svg += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="#262a36"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
   }
-  const punkte = [];
-  zs.forEach((z, i) => {
-    const x = L + i * schritt + schritt / 2;
-    svg += `<rect x="${x - bw - 1}" y="${y(z.positiv)}" width="${bw}" height="${y(0) - y(z.positiv)}" fill="var(--pos)" rx="2"><title>${datum(sp[i].start_ms)}: ${z.positiv} positive</title></rect>`;
-    svg += `<rect x="${x + 1}" y="${y(z.negativ)}" width="${bw}" height="${y(0) - y(z.negativ)}" fill="var(--neg)" rx="2"><title>${datum(sp[i].start_ms)}: ${z.negativ} negative, ${z.toxisch} toxic</title></rect>`;
-    if (z.toxisch) svg += `<rect x="${x + 1}" y="${y(Math.min(z.toxisch, z.negativ))}" width="${bw}" height="${y(0) - y(Math.min(z.toxisch, z.negativ))}" fill="var(--tox)" rx="2"/>`;
-    const e = sp[i].ergebnis;
-    if (e === "sieg" || e === "niederlage") svg += `<text x="${x}" y="${H - 6}" text-anchor="middle" fill="${e === "sieg" ? "var(--pos)" : "var(--neg)"}">${e === "sieg" ? "W" : "L"}</text>`;
-    const fenster = zs.slice(Math.max(0, i - 4), i + 1);
-    const p = fenster.reduce((a, b) => a + b.positiv, 0), n = fenster.reduce((a, b) => a + b.negativ, 0);
-    if (p + n) punkte.push([x, O + (H - O - U) * (1 - p / (p + n))]);
+  const points = [];
+  cs.forEach((c, i) => {
+    const x = L + i * step + step / 2;
+    svg += `<rect x="${x - bw - 1}" y="${y(c.positive)}" width="${bw}" height="${y(0) - y(c.positive)}" fill="var(--pos)" rx="2"><title>${dateTime(games[i].start_ms)}: ${c.positive} positive</title></rect>`;
+    svg += `<rect x="${x + 1}" y="${y(c.negative)}" width="${bw}" height="${y(0) - y(c.negative)}" fill="var(--neg)" rx="2"><title>${dateTime(games[i].start_ms)}: ${c.negative} negative, ${c.toxic} toxic</title></rect>`;
+    if (c.toxic) svg += `<rect x="${x + 1}" y="${y(Math.min(c.toxic, c.negative))}" width="${bw}" height="${y(0) - y(Math.min(c.toxic, c.negative))}" fill="var(--tox)" rx="2"/>`;
+    const r = games[i].result;
+    if (r === "win" || r === "loss") svg += `<text x="${x}" y="${H - 6}" text-anchor="middle" fill="${r === "win" ? "var(--pos)" : "var(--neg)"}">${r === "win" ? "W" : "L"}</text>`;
+    const window = cs.slice(Math.max(0, i - 4), i + 1);
+    const p = window.reduce((a, b) => a + b.positive, 0), n = window.reduce((a, b) => a + b.negative, 0);
+    if (p + n) points.push([x, T + (H - T - B) * (1 - p / (p + n))]);
   });
-  if (punkte.length > 1) svg += `<polyline points="${punkte.map(p => p.join(",")).join(" ")}" fill="none" stroke="var(--akzent)" stroke-width="2"/>`;
-  svg += `<text x="${B}" y="${O + 4}" text-anchor="end">Line: 100 % top, 0 % bottom · W = win, L = loss</text></svg>`;
+  if (points.length > 1) svg += `<polyline points="${points.map(p => p.join(",")).join(" ")}" fill="none" stroke="var(--accent)" stroke-width="2"/>`;
+  svg += `<text x="${W}" y="${T + 4}" text-anchor="end">Line: 100 % top, 0 % bottom · W = win, L = loss</text></svg>`;
   el.innerHTML = svg;
 }
 
-function vergleich() {
-  const gruppe = name => {
-    const sp = daten.spiele.filter(s => s.ergebnis === name);
-    const s = { positiv: 0, negativ: 0, toxisch: 0 };
-    for (const x of sp) { const z = zaehlen(x); s.positiv += z.positiv; s.negativ += z.negativ; s.toxisch += z.toxisch; }
-    return { anzahl: sp.length, ...s };
+function compare() {
+  const group = result => {
+    const games = data.games.filter(g => g.result === result);
+    const s = { positive: 0, negative: 0, toxic: 0 };
+    for (const g of games) { const c = count(g); s.positive += c.positive; s.negative += c.negative; s.toxic += c.toxic; }
+    return { n: games.length, ...s };
   };
-  const karte = (titel, g) => {
-    if (!g.anzahl) return `<div class="karte"><b>${titel}</b><div class="leer">No data yet</div></div>`;
-    const pp = (g.positiv / g.anzahl).toFixed(1), nn = (g.negativ / g.anzahl).toFixed(1), tt = (g.toxisch / g.anzahl).toFixed(1);
-    const sum = g.positiv + g.negativ || 1;
-    return `<div class="karte"><b>${titel}</b> <span class="leise">(${g.anzahl} games)</span>
+  const card = (title, g) => {
+    if (!g.n) return `<div class="card"><b>${title}</b><div class="empty">No data yet</div></div>`;
+    const pp = (g.positive / g.n).toFixed(1), nn = (g.negative / g.n).toFixed(1), tt = (g.toxic / g.n).toFixed(1);
+    const sum = g.positive + g.negative || 1;
+    return `<div class="card"><b>${title}</b> <span class="muted">(${g.n} games)</span>
       <p>Average per game: <span class="pos">${pp} positive</span>, <span class="neg">${nn} negative</span>, <span class="tox">${tt} toxic</span></p>
-      <div class="balken"><div style="width:${100 * g.positiv / sum}%;background:var(--pos)"></div><div style="width:${100 * g.negativ / sum}%;background:var(--neg)"></div></div></div>`;
+      <div class="bar"><div style="width:${100 * g.positive / sum}%;background:var(--pos)"></div><div style="width:${100 * g.negative / sum}%;background:var(--neg)"></div></div></div>`;
   };
-  document.getElementById("vergleich").innerHTML = karte("Wins", gruppe("sieg")) + karte("Losses", gruppe("niederlage"));
+  document.getElementById("compare").innerHTML = card("Wins", group("win")) + card("Losses", group("loss"));
 }
 
-// Gleiche Beleidigungen zusammenfassen: Groß/Klein, Leerzeichen und Satzzeichen am Ende egal.
-function topBeleidigungen() {
-  const gruppen = new Map();
-  for (const s of daten.spiele) for (const n of s.nachrichten) {
-    if (!n.toxisch) continue;
-    const schluessel = n.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
-    if (!schluessel) continue;
-    const g = gruppen.get(schluessel) || { text: n.text.trim(), uebersetzung: n.uebersetzung, anzahl: 0, spiele: new Set(), zuletzt: 0 };
-    g.anzahl++; g.spiele.add(s.id); g.zuletzt = Math.max(g.zuletzt, n.zeit_ms);
-    gruppen.set(schluessel, g);
+// Group identical insults: case, spaces and trailing punctuation do not matter.
+function topInsults() {
+  const groups = new Map();
+  for (const g of data.games) for (const m of g.messages) {
+    if (!m.toxic) continue;
+    const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
+    if (!key) continue;
+    const e = groups.get(key) || { text: m.text.trim(), translation: m.translation, count: 0, games: new Set(), last: 0 };
+    e.count++; e.games.add(g.id); e.last = Math.max(e.last, m.time_ms);
+    groups.set(key, e);
   }
-  const liste = [...gruppen.values()].sort((a, b) => b.anzahl - a.anzahl || b.zuletzt - a.zuletzt).slice(0, 10);
+  const top = [...groups.values()].sort((a, b) => b.count - a.count || b.last - a.last).slice(0, 10);
   const el = document.getElementById("top");
-  if (!liste.length) { el.innerHTML = '<div class="leer">No toxic messages yet</div>'; return; }
-  const max = liste[0].anzahl;
+  if (!top.length) { el.innerHTML = '<div class="empty">No toxic messages yet</div>'; return; }
+  const max = top[0].count;
   el.innerHTML = `<table class="top"><thead><tr><th>#</th><th>Message</th><th style="width:40%"></th><th>Count</th><th>Games</th><th>Last seen</th></tr></thead><tbody>` +
-    liste.map((g, i) => `<tr><td class="leise">${i + 1}</td><td class="tox">${esc(g.text)}${g.uebersetzung ? ` <span class="leise">(EN: ${esc(g.uebersetzung)})</span>` : ""}</td>
-      <td><div class="balken"><div style="width:${100 * g.anzahl / max}%;background:var(--tox)"></div></div></td>
-      <td>${g.anzahl}</td><td class="leise">${g.spiele.size}</td><td class="leise">${datum(g.zuletzt)}</td></tr>`).join("") +
+    top.map((e, i) => `<tr><td class="muted">${i + 1}</td><td class="tox">${esc(e.text)}${e.translation ? ` <span class="muted">(EN: ${esc(e.translation)})</span>` : ""}</td>
+      <td><div class="bar"><div style="width:${100 * e.count / max}%;background:var(--tox)"></div></div></td>
+      <td>${e.count}</td><td class="muted">${e.games.size}</td><td class="muted">${dateTime(e.last)}</td></tr>`).join("") +
     `</tbody></table>`;
 }
 
-function badgesZeichnen() {
-  const st = badgeStand(daten.spiele);
-  document.getElementById("badges").innerHTML = BADGE_ARTEN.map(a => {
-    const wert = a.wert(st), erreicht = a.stufen.filter(x => wert >= x), naechste = a.stufen.find(x => wert < x);
-    const medaillen = erreicht.map(x => `<span class="medaille" title="${badgeText(a.art, x)}: click to share" data-badge="${a.art}-${x}">${badgeSvg(a.art, x, 52)}</span>`).join("")
-      + (naechste ? `<span title="Next: ${badgeText(a.art, naechste)}" style="opacity:.6">${badgeSvg(a.art, naechste, 52, true)}</span>` : "");
-    const ziel = naechste ? `<div class="ziel">Next: ${badgeText(a.art, naechste)} (${wert}/${naechste})</div>
-      <div class="balken"><div style="width:${100 * wert / naechste}%;background:${a.farbe}"></div></div>` : `<div class="ziel">All badges unlocked</div>`;
-    return `<div class="karte"><b>${a.name}</b><div class="wert">${wert} so far · ${erreicht.length}/${a.stufen.length} badges</div><div class="medaillen">${medaillen}</div>${ziel}</div>`;
+function drawBadges() {
+  const p = badgeProgress(data.games);
+  document.getElementById("badges").innerHTML = BADGE_KINDS.map(k => {
+    const value = k.value(p), unlocked = k.tiers.filter(t => value >= t), next = k.tiers.find(t => value < t);
+    const medals = unlocked.map(t => `<span class="medal" title="${badgeText(k.kind, t)}: click to share" data-badge="${k.kind}-${t}">${badgeSvg(k.kind, t, 52)}</span>`).join("")
+      + (next ? `<span title="Next: ${badgeText(k.kind, next)}" style="opacity:.6">${badgeSvg(k.kind, next, 52, true)}</span>` : "");
+    const goal = next ? `<div class="goal">Next: ${badgeText(k.kind, next)} (${value}/${next})</div>
+      <div class="bar"><div style="width:${100 * value / next}%;background:${k.color}"></div></div>` : `<div class="goal">All badges unlocked</div>`;
+    return `<div class="card"><b>${k.name}</b><div class="value">${value} so far · ${unlocked.length}/${k.tiers.length} badges</div><div class="medals">${medals}</div>${goal}</div>`;
   }).join("");
 }
 
-function liste() {
-  const sp = [...daten.spiele].reverse();
-  document.getElementById("liste").innerHTML = sp.length ? sp.map(s => {
-    const z = zaehlen(s);
-    return `<tr data-id="${esc(s.id)}" class="${s.id === auswahl ? "aktiv" : ""}"><td>${datum(s.start_ms)}</td><td>${ergebnisMarke(s)}</td><td>${esc(s.champion) || '<span class="leise">-</span>'}</td><td class="pos">${z.positiv}</td><td class="neg">${z.negativ}</td><td class="tox">${z.toxisch || ""}</td></tr>`;
-  }).join("") : '<tr><td colspan="6" class="leer">No games yet</td></tr>';
-  document.querySelectorAll("#liste tr[data-id]").forEach(tr => tr.onclick = () => { auswahl = tr.dataset.id; zeichnen(); });
+function list() {
+  const games = [...data.games].reverse();
+  document.getElementById("list").innerHTML = games.length ? games.map(g => {
+    const c = count(g);
+    return `<tr data-id="${esc(g.id)}" class="${g.id === selected ? "active" : ""}"><td>${dateTime(g.start_ms)}</td><td>${resultPill(g)}</td><td>${esc(g.champion) || '<span class="muted">-</span>'}</td><td class="pos">${c.positive}</td><td class="neg">${c.negative}</td><td class="tox">${c.toxic || ""}</td></tr>`;
+  }).join("") : '<tr><td colspan="6" class="empty">No games yet</td></tr>';
+  document.querySelectorAll("#list tr[data-id]").forEach(tr => tr.onclick = () => { selected = tr.dataset.id; draw(); });
 }
 
 function detail() {
   const el = document.getElementById("detail");
-  const s = daten.spiele.find(x => x.id === auswahl);
-  if (!s) { el.innerHTML = '<div class="leer">Click a game in the list</div>'; return; }
-  const z = zaehlen(s);
-  const toxisch = s.nachrichten.filter(n => n.toxisch);
-  let html = `<b>${datum(s.start_ms)}</b> ${ergebnisMarke(s)} ${esc(s.champion)} <a class="knopf" href="/api/export?spiel=${encodeURIComponent(s.id)}" data-export>Export PNG (story)</a>
-    <p><span class="pos">${z.positiv} positive</span> · <span class="neg">${z.negativ} negative</span> · <span class="tox">${z.toxisch} toxic</span> · <span class="leise">${z.neutral} neutral${z.offen ? ", " + z.offen + " pending" : ""}</span></p>`;
-  if (toxisch.length) {
-    html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxisch.map(nachricht).join("");
+  const g = data.games.find(x => x.id === selected);
+  if (!g) { el.innerHTML = '<div class="empty">Click a game in the list</div>'; return; }
+  const c = count(g);
+  const toxic = g.messages.filter(m => m.toxic);
+  let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
+    <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}</span></p>`;
+  if (toxic.length) {
+    html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxic.map(message).join("");
     html += `<h2>All messages</h2>`;
   }
-  html += s.nachrichten.length ? s.nachrichten.map(nachricht).join("") : '<div class="leer">No messages</div>';
+  html += g.messages.length ? g.messages.map(message).join("") : '<div class="empty">No messages</div>';
   el.innerHTML = html;
 }
 
-function nachricht(n) {
-  const klasse = n.toxisch ? "toxisch" : (n.bewertung || "");
-  const bew = n.bewertung ? { positiv: "positive", negativ: "negative", neutral: "neutral" }[n.bewertung] : "pending";
-  return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxic" : ""}</div>${esc(n.text)}${n.uebersetzung ? `<div class="leise">EN: ${esc(n.uebersetzung)}</div>` : ""}</div>`;
+function message(m) {
+  const cls = m.toxic ? "toxic" : (m.rating || "");
+  return `<div class="message ${cls}"><div class="head">${clock(m.time_ms)} · ${sourceText[m.source] || m.source}${m.sender ? " · " + esc(m.sender) : ""} · ${m.rating || "pending"}${m.toxic ? " · toxic" : ""}</div>${esc(m.text)}${m.translation ? `<div class="muted">EN: ${esc(m.translation)}</div>` : ""}</div>`;
 }
 
-// Export: Edge rendert die Karte (einige Sekunden), danach Dialog mit Vorschau, Download und QR-Code fürs Handy.
-async function exportieren(url, knopf) {
-  const alt = knopf ? knopf.textContent : "";
-  if (knopf) { knopf.textContent = "Creating image..."; knopf.classList.add("laeuft"); }
+function showShare(html) {
+  document.getElementById("share-content").innerHTML = html + `<div><a class="button" href="#" id="share-close">Close</a></div>`;
+  document.getElementById("share").style.display = "flex";
+}
+
+// Export: Edge renders the card (a few seconds), then a dialog with preview, download and a QR code for the phone.
+async function exportImage(url, button) {
+  const label = button ? button.textContent : "";
+  if (button) { button.textContent = "Creating image..."; button.classList.add("busy"); }
   try {
     const r = await fetch(url);
     if (!r.ok) throw new Error(await r.text());
-    const datei = r.headers.get("X-Datei") || "";
-    const name = datei.split("/").pop() || "toxicount.png";
-    const bild = URL.createObjectURL(await r.blob());
+    const file = r.headers.get("X-File") || "";
+    const name = file.split("/").pop() || "toxicount.png";
+    const image = URL.createObjectURL(await r.blob());
     let qr = "";
     try {
-      const q = await fetch("/api/qr?datei=" + encodeURIComponent(datei));
-      if (q.ok) { const j = await q.json(); qr = `<p class="leise">Scan with your phone (same Wi-Fi):</p>${j.svg}<p class="leise" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`; }
-      else qr = `<p class="leise">${esc(await q.text())}</p>`;
+      const q = await fetch("/api/qr?file=" + encodeURIComponent(file));
+      if (q.ok) { const j = await q.json(); qr = `<p class="muted">Scan with your phone (same Wi-Fi):</p>${j.svg}<p class="muted" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`; }
+      else qr = `<p class="muted">${esc(await q.text())}</p>`;
     } catch (e) {}
-    document.getElementById("teilen-inhalt").innerHTML = `<img src="${bild}" alt="">
-      <div><a class="knopf" href="${bild}" download="${esc(name)}">Download PNG</a> <a class="knopf" href="#" id="teilen-zu">Close</a></div>${qr}`;
-    document.getElementById("teilen").style.display = "flex";
-    document.getElementById("teilen-zu").onclick = ev => { ev.preventDefault(); document.getElementById("teilen").style.display = "none"; URL.revokeObjectURL(bild); };
-    if (knopf) knopf.textContent = alt;
+    showShare(`<img src="${image}" alt=""><div><a class="button" href="${image}" download="${esc(name)}">Download PNG</a></div>${qr}`);
+    if (button) button.textContent = label;
   } catch (err) {
-    if (knopf) { knopf.textContent = "Export failed"; setTimeout(() => knopf.textContent = alt, 4000); }
+    if (button) { button.textContent = "Export failed"; setTimeout(() => button.textContent = label, 4000); }
   }
-  if (knopf) knopf.classList.remove("laeuft");
+  if (button) button.classList.remove("busy");
 }
-// QR-Code zur Galerie aller Bilder im WLAN.
-async function handyGalerie() {
+
+// QR code for the gallery of all images in the Wi-Fi.
+async function phoneGallery() {
   const q = await fetch("/api/qr");
-  const inhalt = q.ok ? (j => `<b>All images on your phone</b><p class="leise">Scan with your phone (same Wi-Fi), then long-press an image to save it.</p>${j.svg}<p class="leise" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`)(await q.json())
-    : `<p class="leise">${esc(await q.text())}</p>`;
-  document.getElementById("teilen-inhalt").innerHTML = inhalt + `<div><a class="knopf" href="#" id="teilen-zu">Close</a></div>`;
-  document.getElementById("teilen").style.display = "flex";
-  document.getElementById("teilen-zu").onclick = ev => { ev.preventDefault(); document.getElementById("teilen").style.display = "none"; };
+  showShare(q.ok ? (j => `<b>All images on your phone</b><p class="muted">Scan with your phone (same Wi-Fi), then long-press an image to save it.</p>${j.svg}<p class="muted" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`)(await q.json())
+    : `<p class="muted">${esc(await q.text())}</p>`);
 }
 
 document.addEventListener("click", e => {
   const a = e.target.closest("a[data-export]");
-  if (a) { e.preventDefault(); exportieren(a.href, a); return; }
+  if (a) { e.preventDefault(); exportImage(a.href, a); return; }
   const m = e.target.closest("[data-badge]");
-  if (m) exportieren("/api/export?badge=" + m.dataset.badge, null);
-  if (e.target.id === "teilen") e.target.style.display = "none";
-  if (e.target.id === "handy") { e.preventDefault(); handyGalerie(); }
+  if (m) exportImage("/api/export?badge=" + m.dataset.badge, null);
+  if (e.target.id === "share" || e.target.id === "share-close") { e.preventDefault(); document.getElementById("share").style.display = "none"; }
+  if (e.target.id === "phone") { e.preventDefault(); phoneGallery(); }
 });
 
-function zeichnen() {gesamt(); verlauf(); vergleich(); topBeleidigungen(); badgesZeichnen(); liste(); detail(); }
+function draw() { overall(); trend(); compare(); topInsults(); drawBadges(); list(); detail(); }
 
-async function laden() {
+async function load() {
   try {
-    const r = await fetch("/api/daten");
-    daten = await r.json();
-    if (!auswahl && daten.spiele.length) auswahl = daten.laufend || daten.spiele[daten.spiele.length - 1].id;
-    document.getElementById("stand").textContent = "Updated " + new Date().toLocaleTimeString("en-GB") + (daten.laufend ? " · game live" : "");
-    zeichnen();
+    const r = await fetch("/api/data");
+    data = await r.json();
+    if (!selected && data.games.length) selected = data.running || data.games[data.games.length - 1].id;
+    document.getElementById("status").textContent = "Updated " + new Date().toLocaleTimeString("en-GB") + (data.running ? " · game live" : "");
+    draw();
   } catch (e) {
-    document.getElementById("stand").textContent = "Tool not reachable, is toxicount.exe running?";
+    document.getElementById("status").textContent = "Tool not reachable, is toxicount.exe running?";
   }
 }
-laden();
-setInterval(laden, 5000);
+load();
+setInterval(load, 5000);
 </script>
 </body>
 </html>

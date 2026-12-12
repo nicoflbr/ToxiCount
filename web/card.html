@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ToxiCount card</title>
+<style>
+  /* Instagram story 1080 x 1920 (9:16). About 250 px free at top and bottom for the profile row and reply field. */
+  :root { --bg: #0f1117; --card: #181b24; --border: #262a36; --text: #e6e8ee; --muted: #8a90a2;
+    --pos: #3fb37f; --neg: #e5534b; --tox: #c13cff; --accent: #c8aa6e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; }
+  body { font: 28px/1.35 "Segoe UI", system-ui, sans-serif; color: var(--text);
+    background: radial-gradient(circle at 100% 0%, #2f1f42 0, transparent 50%), radial-gradient(circle at 0% 100%, #2a2416 0, transparent 45%), var(--bg); }
+  #content { display: flex; flex-direction: column; height: 100%; padding: 210px 76px 230px; }
+  .logo { font-size: 88px; font-weight: 800; color: var(--accent); letter-spacing: 1px; line-height: 1; }
+  .logo b { color: var(--tox); }
+  .sub { color: var(--muted); font-size: 30px; margin-top: 18px; }
+  .pill { display: inline-block; margin-top: 28px; padding: 8px 30px; border-radius: 30px; font-size: 34px; font-weight: 700; align-self: flex-start; }
+  .win { background: #1c3a2c; color: var(--pos); } .loss { background: #3d1f1e; color: var(--neg); }
+  .other { background: #2a2e3a; color: var(--text); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 50px; }
+  .stat { background: var(--card); border: 1px solid var(--border); border-radius: 28px; padding: 34px 36px; }
+  .stat .v { font-size: 118px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .stat .n { color: var(--muted); font-size: 26px; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .tox { color: var(--tox); } .muted { color: var(--muted); }
+  .share { margin-top: 44px; }
+  .share .head { display: flex; justify-content: space-between; color: var(--muted); font-size: 26px; margin-bottom: 12px; }
+  .share .head b { color: var(--text); }
+  .bar { height: 22px; border-radius: 11px; overflow: hidden; display: flex; background: var(--border); }
+  h2 { font-size: 26px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; margin: 50px 0 10px; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { display: flex; gap: 18px; align-items: baseline; padding: 12px 0; border-bottom: 1px solid var(--border); white-space: nowrap; overflow: hidden; }
+  li .nr { color: var(--muted); width: 34px; flex: none; }
+  li .text { display: flex; flex-direction: column; min-width: 0; }
+  li .t { color: var(--tox); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  li .en { color: var(--muted); font-size: 22px; overflow: hidden; text-overflow: ellipsis; }
+  li .x { margin-left: auto; color: var(--muted); flex: none; }
+  .empty { color: var(--muted); padding: 12px 0; }
+  .spacer { flex: 1; }
+  .repo { margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 30px; font-weight: 600; color: var(--accent);
+    background: var(--card); border: 1px solid var(--border); border-radius: 40px; padding: 16px 28px; }
+  .repo .gh { width: 34px; height: 34px; background: var(--accent);
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .new-badges { display: flex; gap: 18px; align-items: center; margin-top: 34px; background: var(--card); border: 1px solid var(--border); border-radius: 24px; padding: 14px 24px; }
+  .new-badges .t { font-size: 24px; color: var(--accent); font-weight: 700; }
+  .badge-big { display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: 70px; }
+  .badge-big .title { font-size: 64px; font-weight: 800; line-height: 1.1; margin-top: 30px; }
+  .badge-big .rank { font-size: 30px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; margin-top: 14px; }
+  .badge-big .when { color: var(--muted); font-size: 26px; margin-top: 18px; }
+  .kicker { font-size: 28px; font-weight: 700; letter-spacing: 6px; text-transform: uppercase; color: var(--accent); margin-top: 40px; text-align: center; }
+  footer { color: var(--muted); font-size: 22px; display: flex; justify-content: space-between; border-top: 1px solid var(--border); padding-top: 22px; }
+</style>
+</head>
+<body>
+<div id="content"></div>
+<script src="/badges.js"></script>
+<script>
+const DATA = /*DATA*/null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const dateTime = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const day = ms => new Date(ms).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+function count(games) {
+  const c = { positive: 0, negative: 0, neutral: 0, toxic: 0, messages: 0 };
+  for (const g of games) for (const m of g.messages) { c.messages++; if (m.rating) c[m.rating]++; if (m.toxic) c.toxic++; }
+  return c;
+}
+function insults(games, max) {
+  const map = new Map();
+  for (const g of games) for (const m of g.messages) {
+    if (!m.toxic) continue;
+    const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
+    if (!key) continue;
+    const e = map.get(key) || { text: m.text.trim(), en: m.translation, count: 0 };
+    e.count++; map.set(key, e);
+  }
+  return [...map.values()].sort((a, b) => b.count - a.count).slice(0, max);
+}
+const stat = (v, n, cls) => `<div class="stat"><div class="v ${cls}">${v}</div><div class="n">${n}</div></div>`;
+function share(c) {
+  const total = c.positive + c.negative, p = total ? Math.round(100 * c.positive / total) : 0;
+  return `<div class="share"><div class="head"><span>Share positive</span><b>${total ? p + " %" : "-"}</b></div>
+    <div class="bar"><div style="width:${p}%;background:var(--pos)"></div><div style="width:${total ? 100 - p : 0}%;background:var(--neg)"></div></div></div>`;
+}
+function list(entries) {
+  if (!entries.length) return '<div class="empty">No toxic messages. Clean game!</div>';
+  return "<ol>" + entries.map((e, i) => `<li><span class="nr">${i + 1}</span><span class="text"><span class="t">${esc(e.text)}</span>${e.en ? `<span class="en">${esc(e.en)}</span>` : ""}</span><span class="x">${e.count > 1 ? e.count + "x" : ""}</span></li>`).join("") + "</ol>";
+}
+const REPO = "github.com/nicoflbr/ToxiCount";
+const footer = right => `<div class="spacer"></div><footer><span>ToxiCount · LoL chat analysis</span><span>${right}</span></footer>
+  <div class="repo"><span class="gh"></span>${REPO}</div>`;
+
+function gameCard(g) {
+  const c = count([g]);
+  const unlocked = badgesInGame(DATA.games, g.id);
+  const badgeRow = unlocked.length ? `<div class="new-badges">${unlocked.slice(0, 4).map(b => badgeSvg(b.kind, b.tier, 64)).join("")}<span class="t">Badge${unlocked.length > 1 ? "s" : ""} unlocked: ${unlocked.map(b => badgeText(b.kind, b.tier)).join(", ")}</span></div>` : "";
+  const pill = { win: ["Victory", "win"], loss: ["Defeat", "loss"] }[g.result] || [g.result === "cancelled" ? "Cancelled" : "Game", "other"];
+  const duration = g.end_ms ? Math.round((g.end_ms - g.start_ms) / 60000) + " min" : "";
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="sub">${dateTime(g.start_ms)}${g.champion ? " · " + esc(g.champion) : ""}${duration ? " · " + duration : ""}</div>
+    <span class="pill ${pill[1]}">${pill[0]}</span>
+    <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(c.messages, "messages read", "")}</div>
+    ${share(c)}
+    ${badgeRow}
+    <h2>Insults this game</h2>${list(insults([g], unlocked.length ? 3 : 5))}
+    ${footer("Game card")}`;
+}
+
+function overallCard(games) {
+  const real = games.filter(g => g.result !== "cancelled");
+  const c = count(real);
+  const wins = real.filter(g => g.result === "win").length, losses = real.filter(g => g.result === "loss").length;
+  const since = real.length ? "since " + day(real[0].start_ms) : "";
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="sub">All games ${since}</div>
+    <span class="pill other">${real.length} ${real.length === 1 ? "game" : "games"} · ${wins}W ${losses}L</span>
+    <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(real.length ? (c.toxic / real.length).toFixed(1) : "-", "toxic per game", "tox")}</div>
+    ${share(c)}
+    <h2>Top insults</h2>${list(insults(real, 5))}
+    ${footer("Overall stats")}`;
+}
+
+function badgeCard(id) {
+  const [kind, t] = id.split("-"), tier = Number(t), k = badgeKind(kind);
+  const [rank, color] = badgeRank(kind, tier), value = k.value(badgeProgress(DATA.games));
+  const game = badgeUnlockedIn(DATA.games, kind, tier), next = k.tiers.find(x => x > tier);
+  const title = badgeText(kind, tier).replace(/^\d+ /, "");
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="kicker">Badge unlocked</div>
+    <div class="badge-big">${badgeSvg(kind, tier, 520)}
+      <div class="title"><span style="color:${k.color}">${tier.toLocaleString("en-GB")}</span> ${esc(title)}</div>
+      <div class="rank" style="color:${color}">${rank} badge</div>
+      <div class="when">${[game ? "Unlocked " + day(game.start_ms) : "", next ? `next: ${badgeNumber(next)} (${value}/${next})` : ""].filter(Boolean).join(" · ")}</div></div>
+    ${footer("Badge")}`;
+}
+
+const el = document.getElementById("content");
+if (DATA && DATA.badge) {
+  el.innerHTML = badgeCard(DATA.badge);
+} else if (DATA && DATA.selected) {
+  const g = DATA.games.find(x => x.id === DATA.selected);
+  el.innerHTML = g ? gameCard(g) : '<div class="empty">Game not found</div>';
+} else if (DATA) {
+  el.innerHTML = overallCard(DATA.games);
+}
+</script>
+</body>
+</html>

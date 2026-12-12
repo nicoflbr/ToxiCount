@@ -1,142 +1,142 @@
-//! In-Game-Chat per Texterkennung (Windows.Media.Ocr).
+//! In-game chat via text recognition (Windows.Media.Ocr).
 //!
-//! Es wird nur ein Bildschirmausschnitt abfotografiert (GDI), kein Zugriff auf das
-//! Spiel selbst. Funktioniert im Randlos- oder Fenstermodus, nicht im exklusiven Vollbild.
+//! Only a part of the screen is captured (GDI), there is no access to the game itself.
+//! Works in borderless or windowed mode, not in exclusive fullscreen.
 
-use crate::config::{Bereich, Config};
+use crate::config::{Config, Region};
+use windows::core::HSTRING;
 use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
 use windows::Media::Ocr::OcrEngine;
 use windows::Storage::Streams::DataWriter;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
-use windows::core::HSTRING;
 
-pub struct Leser {
+pub struct Reader {
     engine: OcrEngine,
-    bereich: Bereich,
-    schwelle: u8,
+    region: Region,
+    threshold: u8,
     debug: bool,
 }
 
-/// Eine Zeile, wie die Texterkennung sie liefert, mit Lage im Bild (Pixel).
+/// A line as returned by the text recognition, with its position in the image (pixels).
 #[derive(Debug, Clone)]
-pub struct OcrZeile {
+pub struct OcrLine {
     pub text: String,
     pub x: f32,
     pub y: f32,
     pub h: f32,
 }
 
-/// Eine erkannte Chatzeile.
+/// A recognized chat line.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Zeile {
-    pub zeitstempel: String,
-    pub absender: String,
+pub struct Line {
+    pub timestamp: String,
+    pub sender: String,
     pub text: String,
 }
 
-impl Leser {
-    pub fn neu(cfg: &Config) -> Result<Leser, String> {
+impl Reader {
+    pub fn new(cfg: &Config) -> Result<Reader, String> {
         unsafe {
-            // WinRT braucht eine initialisierte COM-Umgebung im Thread.
+            // WinRT needs an initialized COM environment in the thread.
             let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
         }
-        let engine = if cfg.ocr_sprache.trim().is_empty() {
+        let engine = if cfg.ocr_language.trim().is_empty() {
             OcrEngine::TryCreateFromUserProfileLanguages()
         } else {
-            let sprache = windows::Globalization::Language::CreateLanguage(&HSTRING::from(cfg.ocr_sprache.trim()))
+            let language = windows::Globalization::Language::CreateLanguage(&HSTRING::from(cfg.ocr_language.trim()))
                 .map_err(|e| e.to_string())?;
-            OcrEngine::TryCreateFromLanguage(&sprache)
+            OcrEngine::TryCreateFromLanguage(&language)
         }
         .map_err(|e| format!("OCR not available: {e}"))?;
-        Ok(Leser { engine, bereich: cfg.ocr_bereich.clone(), schwelle: cfg.ocr_schwelle, debug: cfg.ocr_debug })
+        Ok(Reader { engine, region: cfg.ocr_region.clone(), threshold: cfg.ocr_threshold, debug: cfg.ocr_debug })
     }
 
-    /// Nimmt den Chat-Bereich auf und liefert die erkannten Chatzeilen.
-    pub fn lesen(&self) -> Result<Vec<Zeile>, String> {
-        let texte = self.lesen_roh(&self.bereich)?;
-        Ok(zeilen_lesen(&texte))
+    /// Captures the chat region and returns the recognized chat lines.
+    pub fn read(&self) -> Result<Vec<Line>, String> {
+        let raw = self.read_raw(&self.region)?;
+        Ok(parse_lines(&raw))
     }
 
-    /// Erkannter Text eines Bereichs, Zeile für Zeile mit Position, ohne Chat-Zerlegung.
-    pub fn lesen_roh(&self, bereich: &Bereich) -> Result<Vec<OcrZeile>, String> {
-        let (b, h, pixel) = aufnehmen(bereich)?;
-        let (b2, h2, bild) = vorbereiten(b, h, &pixel, self.schwelle);
+    /// Recognized text of a region, line by line with position, without chat parsing.
+    pub fn read_raw(&self, region: &Region) -> Result<Vec<OcrLine>, String> {
+        let (w, h, pixels) = capture(region)?;
+        let (w2, h2, image) = prepare(w, h, &pixels, self.threshold);
         if self.debug {
-            let ordner = crate::config::datenordner();
-            let _ = std::fs::write(ordner.join("ocr_letztes.bmp"), bmp(b2, h2, &bild));
+            let dir = crate::config::data_dir();
+            let _ = std::fs::write(dir.join("ocr_last.bmp"), bmp(w2, h2, &image));
         }
         let writer = DataWriter::new().map_err(|e| e.to_string())?;
-        writer.WriteBytes(&bild).map_err(|e| e.to_string())?;
-        let puffer = writer.DetachBuffer().map_err(|e| e.to_string())?;
+        writer.WriteBytes(&image).map_err(|e| e.to_string())?;
+        let buffer = writer.DetachBuffer().map_err(|e| e.to_string())?;
         let sb = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
-            &puffer,
+            &buffer,
             BitmapPixelFormat::Bgra8,
-            b2 as i32,
+            w2 as i32,
             h2 as i32,
             BitmapAlphaMode::Premultiplied,
         )
         .map_err(|e| e.to_string())?;
-        let ergebnis = self.engine.RecognizeAsync(&sb).map_err(|e| e.to_string())?.join().map_err(|e| e.to_string())?;
-        let mut texte = Vec::new();
-        for zeile in ergebnis.Lines().map_err(|e| e.to_string())? {
-            let text = zeile.Text().map_err(|e| e.to_string())?.to_string_lossy();
-            // Position aus dem ersten Wort: x links, y oben, h Zeilenhöhe.
+        let result = self.engine.RecognizeAsync(&sb).map_err(|e| e.to_string())?.join().map_err(|e| e.to_string())?;
+        let mut lines = Vec::new();
+        for line in result.Lines().map_err(|e| e.to_string())? {
+            let text = line.Text().map_err(|e| e.to_string())?.to_string_lossy();
+            // Position from the first word: x left, y top, h line height.
             let (mut x, mut y, mut h) = (0.0, 0.0, 0.0);
-            if let Some(wort) = zeile.Words().map_err(|e| e.to_string())?.into_iter().next() {
-                let r = wort.BoundingRect().map_err(|e| e.to_string())?;
+            if let Some(word) = line.Words().map_err(|e| e.to_string())?.into_iter().next() {
+                let r = word.BoundingRect().map_err(|e| e.to_string())?;
                 (x, y, h) = (r.X, r.Y, r.Height);
             }
-            texte.push(OcrZeile { text, x, y, h });
+            lines.push(OcrLine { text, x, y, h });
         }
-        let texte = lesereihenfolge(texte);
+        let lines = reading_order(lines);
         if self.debug {
-            let inhalt: Vec<String> = texte.iter().map(|z| format!("{:>5.0} {:>5.0} {:>3.0}  {}", z.x, z.y, z.h, z.text)).collect();
-            let ordner = crate::config::datenordner();
-            let _ = std::fs::write(ordner.join("ocr_letztes.txt"), inhalt.join("\n"));
-            // Verlauf aller nicht leeren Aufnahmen zum Nachvollziehen.
-            if !inhalt.is_empty() {
+            let content: Vec<String> = lines.iter().map(|l| format!("{:>5.0} {:>5.0} {:>3.0}  {}", l.x, l.y, l.h, l.text)).collect();
+            let dir = crate::config::data_dir();
+            let _ = std::fs::write(dir.join("ocr_last.txt"), content.join("\n"));
+            // History of all non-empty captures, for tracing problems.
+            if !content.is_empty() {
                 use std::io::Write;
-                let pfad = ordner.join("ocr_verlauf.txt");
-                if std::fs::metadata(&pfad).map(|m| m.len() > 2_000_000).unwrap_or(false) {
-                    let _ = std::fs::remove_file(&pfad);
+                let path = dir.join("ocr_history.txt");
+                if std::fs::metadata(&path).map(|m| m.len() > 2_000_000).unwrap_or(false) {
+                    let _ = std::fs::remove_file(&path);
                 }
-                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(pfad) {
-                    let _ = writeln!(f, "=== {}\n{}", chrono::Local::now().format("%H:%M:%S%.3f"), inhalt.join("\n"));
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    let _ = writeln!(f, "=== {}\n{}", chrono::Local::now().format("%H:%M:%S%.3f"), content.join("\n"));
                 }
             }
         }
-        Ok(texte)
+        Ok(lines)
     }
 
-    pub fn mit_debug(mut self) -> Self {
+    pub fn with_debug(mut self) -> Self {
         self.debug = true;
         self
     }
 }
 
-/// Bildschirmausschnitt als BGRA-Pixel.
-fn aufnehmen(bereich: &Bereich) -> Result<(u32, u32, Vec<u8>), String> {
+/// Part of the screen as BGRA pixels.
+fn capture(region: &Region) -> Result<(u32, u32, Vec<u8>), String> {
     unsafe {
         let sw = GetSystemMetrics(SM_CXSCREEN);
         let sh = GetSystemMetrics(SM_CYSCREEN);
-        let x = (bereich.x * sw as f32) as i32;
-        let y = (bereich.y * sh as f32) as i32;
-        let b = ((bereich.breite * sw as f32) as i32).clamp(16, sw);
-        let h = ((bereich.hoehe * sh as f32) as i32).clamp(16, sh);
+        let x = (region.x * sw as f32) as i32;
+        let y = (region.y * sh as f32) as i32;
+        let w = ((region.width * sw as f32) as i32).clamp(16, sw);
+        let h = ((region.height * sh as f32) as i32).clamp(16, sh);
 
-        let dc_schirm = GetDC(None);
-        if dc_schirm.is_invalid() {
+        let dc_screen = GetDC(None);
+        if dc_screen.is_invalid() {
             return Err("GetDC failed".into());
         }
-        let dc_mem = CreateCompatibleDC(Some(dc_schirm));
-        let bmp = CreateCompatibleBitmap(dc_schirm, b, h);
-        let alt = SelectObject(dc_mem, bmp.into());
-        let ok = BitBlt(dc_mem, 0, 0, b, h, Some(dc_schirm), x, y, SRCCOPY);
+        let dc_mem = CreateCompatibleDC(Some(dc_screen));
+        let bmp = CreateCompatibleBitmap(dc_screen, w, h);
+        let old = SelectObject(dc_mem, bmp.into());
+        let ok = BitBlt(dc_mem, 0, 0, w, h, Some(dc_screen), x, y, SRCCOPY);
         let mut info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: b,
+                biWidth: w,
                 biHeight: -h,
                 biPlanes: 1,
                 biBitCount: 32,
@@ -145,57 +145,57 @@ fn aufnehmen(bereich: &Bereich) -> Result<(u32, u32, Vec<u8>), String> {
             },
             ..Default::default()
         };
-        let mut pixel = vec![0u8; (b * h * 4) as usize];
-        let zeilen = GetDIBits(dc_mem, bmp, 0, h as u32, Some(pixel.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
-        SelectObject(dc_mem, alt);
+        let mut pixels = vec![0u8; (w * h * 4) as usize];
+        let rows = GetDIBits(dc_mem, bmp, 0, h as u32, Some(pixels.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+        SelectObject(dc_mem, old);
         let _ = DeleteObject(bmp.into());
         let _ = DeleteDC(dc_mem);
-        ReleaseDC(None, dc_schirm);
+        ReleaseDC(None, dc_screen);
         ok.map_err(|e| format!("BitBlt: {e}"))?;
-        if zeilen == 0 {
+        if rows == 0 {
             return Err("GetDIBits failed".into());
         }
-        Ok((b as u32, h as u32, pixel))
+        Ok((w as u32, h as u32, pixels))
     }
 }
 
-/// Doppelte Größe und optional Schwellwert: helle Schrift wird schwarz auf Weiß.
-/// Die Texterkennung arbeitet mit dunkler Schrift auf hellem Grund deutlich besser.
-fn vorbereiten(b: u32, h: u32, pixel: &[u8], schwelle: u8) -> (u32, u32, Vec<u8>) {
-    let (b2, h2) = (b * 2, h * 2);
-    let mut aus = vec![0u8; (b2 * h2 * 4) as usize];
+/// Double size and optional threshold: bright text becomes black on white.
+/// The text recognition works much better with dark text on a light background.
+fn prepare(w: u32, h: u32, pixels: &[u8], threshold: u8) -> (u32, u32, Vec<u8>) {
+    let (w2, h2) = (w * 2, h * 2);
+    let mut out = vec![0u8; (w2 * h2 * 4) as usize];
     for y in 0..h2 {
-        for x in 0..b2 {
-            let q = (((y / 2) * b + (x / 2)) * 4) as usize;
-            let z = ((y * b2 + x) * 4) as usize;
-            let (bl, gr, rt) = (pixel[q], pixel[q + 1], pixel[q + 2]);
-            if schwelle > 0 {
-                let hell = bl.max(gr).max(rt);
-                let v = if hell >= schwelle { 0 } else { 255 };
-                aus[z] = v;
-                aus[z + 1] = v;
-                aus[z + 2] = v;
+        for x in 0..w2 {
+            let src = (((y / 2) * w + (x / 2)) * 4) as usize;
+            let dst = ((y * w2 + x) * 4) as usize;
+            let (b, g, r) = (pixels[src], pixels[src + 1], pixels[src + 2]);
+            if threshold > 0 {
+                let bright = b.max(g).max(r);
+                let v = if bright >= threshold { 0 } else { 255 };
+                out[dst] = v;
+                out[dst + 1] = v;
+                out[dst + 2] = v;
             } else {
-                aus[z] = bl;
-                aus[z + 1] = gr;
-                aus[z + 2] = rt;
+                out[dst] = b;
+                out[dst + 1] = g;
+                out[dst + 2] = r;
             }
-            aus[z + 3] = 255;
+            out[dst + 3] = 255;
         }
     }
-    (b2, h2, aus)
+    (w2, h2, out)
 }
 
-/// Minimale BMP-Datei zum Ansehen der Aufnahme.
-fn bmp(b: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
-    let groesse = 54 + bgra.len() as u32;
-    let mut d = Vec::with_capacity(groesse as usize);
+/// Minimal BMP file for viewing the capture.
+fn bmp(w: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
+    let size = 54 + bgra.len() as u32;
+    let mut d = Vec::with_capacity(size as usize);
     d.extend_from_slice(b"BM");
-    d.extend_from_slice(&groesse.to_le_bytes());
+    d.extend_from_slice(&size.to_le_bytes());
     d.extend_from_slice(&[0; 4]);
     d.extend_from_slice(&54u32.to_le_bytes());
     d.extend_from_slice(&40u32.to_le_bytes());
-    d.extend_from_slice(&(b as i32).to_le_bytes());
+    d.extend_from_slice(&(w as i32).to_le_bytes());
     d.extend_from_slice(&(-(h as i32)).to_le_bytes());
     d.extend_from_slice(&1u16.to_le_bytes());
     d.extend_from_slice(&32u16.to_le_bytes());
@@ -204,281 +204,276 @@ fn bmp(b: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
     d
 }
 
-/// Zerlegt eine einzelne OCR-Zeile mit Text, z. B. `[12:34] [All] Name (Ahri): text`.
+/// Parses a single OCR line with text, e.g. `[12:34] [All] Name (Ahri): text`.
 #[cfg(test)]
-pub fn zeile_lesen(roh: &str) -> Option<Zeile> {
-    kopf_lesen(roh).filter(|z| !z.text.is_empty())
+pub fn parse_line(raw: &str) -> Option<Line> {
+    parse_head(raw).filter(|l| !l.text.is_empty())
 }
 
-/// Setzt die OCR-Zeilen eines Bildes zu Chat-Nachrichten zusammen.
-/// Die Texterkennung liest Absender und Nachricht oft als zwei Zeilen
-/// (`[Team] Name (Ahri):` und darunter `gg`), lange Nachrichten brechen um.
-/// Folgezeilen ohne eigenen Absender werden an die Nachricht davor gehängt, aber nur,
-/// wenn sie auch räumlich passen: in derselben Bildzeile rechts vom Absender oder
-/// in der nächsten Bildzeile am linken Rand (Umbruch). Fehlt ein Absender, weil die
-/// Erkennung ihn verschluckt hat, wird der verwaiste Text so verworfen statt angehängt.
-pub fn zeilen_lesen(roh: &[OcrZeile]) -> Vec<Zeile> {
-    let mut aus = Vec::new();
+/// Assembles the OCR lines of one image into chat messages.
+/// The text recognition often reads sender and message as two lines
+/// (`[Team] Name (Ahri):` and below it `gg`), and long messages wrap.
+/// Continuation lines without their own sender are appended to the message before,
+/// but only if they also fit spatially: in the same image row to the right of the
+/// sender, or in the next image row at the left edge (wrap). If a sender is missing
+/// because the recognition swallowed it, the orphaned text is dropped instead of appended.
+pub fn parse_lines(raw: &[OcrLine]) -> Vec<Line> {
+    let mut out = Vec::new();
     let mut i = 0;
-    while i < roh.len() {
-        let Some(mut z) = kopf_lesen(&roh[i].text) else {
+    while i < raw.len() {
+        let Some(mut line) = parse_head(&raw[i].text) else {
             i += 1;
             continue;
         };
-        let kopf = &roh[i];
-        let h = kopf.h.max(1.0);
-        let mut letzte_y = kopf.y;
+        let head = &raw[i];
+        let h = head.h.max(1.0);
+        let mut last_y = head.y;
         let mut j = i + 1;
-        while j < roh.len() && ist_folgezeile(&roh[j].text) {
-            let f = &roh[j];
-            let gleiche_reihe = (f.y - letzte_y).abs() < 0.6 * h && f.x > kopf.x;
-            let umbruch = f.y - letzte_y >= 0.6 * h && f.y - letzte_y <= 1.9 * h && f.x <= kopf.x + 1.5 * h;
-            if !gleiche_reihe && !umbruch {
+        while j < raw.len() && is_continuation(&raw[j].text) {
+            let f = &raw[j];
+            let same_row = (f.y - last_y).abs() < 0.6 * h && f.x > head.x;
+            let wrap = f.y - last_y >= 0.6 * h && f.y - last_y <= 1.9 * h && f.x <= head.x + 1.5 * h;
+            if !same_row && !wrap {
                 break;
             }
-            letzte_y = f.y;
+            last_y = f.y;
             let t = f.text.trim();
-            if !z.text.is_empty() {
-                z.text.push(' ');
+            if !line.text.is_empty() {
+                line.text.push(' ');
             }
-            // Ein Bruch innerhalb derselben Bildzeile entsteht durch eine Lücke: Der
-            // Schimpfwortfilter von League blendet das Wort aus ("go ____ yourself").
-            if gleiche_reihe {
-                z.text.push_str(ZENSIERT);
-                z.text.push(' ');
+            // A break within the same image row comes from a gap: League's profanity
+            // filter hides the word ("go ____ yourself").
+            if same_row {
+                line.text.push_str(CENSORED);
+                line.text.push(' ');
             }
-            z.text.push_str(t);
+            line.text.push_str(t);
             j += 1;
         }
-        // Kopf ohne Text: ganz ausgeblendete Nachricht oder verschluckter Rest.
-        if z.text.is_empty() {
-            z.text = ZENSIERT.to_string();
+        // Head without text: completely hidden message or swallowed rest.
+        if line.text.is_empty() {
+            line.text = CENSORED.to_string();
         }
-        aus.push(z);
+        out.push(line);
         i = j;
     }
-    aus
+    out
 }
 
-/// Liest eine Zeile aus `ocr_verlauf.txt` ("    x     y   h  Text") zurück.
-pub fn verlauf_zeile(zeile: &str) -> Option<OcrZeile> {
-    let mut teile = zeile.trim_start().splitn(4, char::is_whitespace).filter(|t| !t.is_empty());
-    let x: f32 = teile.next()?.parse().ok()?;
-    let rest = zeile.trim_start()[zeile.trim_start().find(char::is_whitespace)?..].trim_start();
-    let (y_text, rest) = rest.split_once(char::is_whitespace)?;
-    let rest = rest.trim_start();
-    let (h_text, text) = rest.split_once(char::is_whitespace)?;
-    let _ = teile;
-    Some(OcrZeile { text: text.trim().to_string(), x, y: y_text.parse().ok()?, h: h_text.parse().ok()? })
+/// Parses a line from `ocr_history.txt` ("    x     y   h  text") back.
+pub fn history_line(line: &str) -> Option<OcrLine> {
+    let mut parts = line.split_whitespace();
+    let x: f32 = parts.next()?.parse().ok()?;
+    let y: f32 = parts.next()?.parse().ok()?;
+    let h: f32 = parts.next()?.parse().ok()?;
+    let text = parts.collect::<Vec<_>>().join(" ");
+    Some(OcrLine { text, x, y, h })
 }
 
-/// Sortiert die Zeilen von oben nach unten und innerhalb einer Bildzeile von links
-/// nach rechts. Die Texterkennung liefert sie nicht immer in dieser Reihenfolge.
-fn lesereihenfolge(mut zeilen: Vec<OcrZeile>) -> Vec<OcrZeile> {
-    zeilen.sort_by(|a, b| a.y.total_cmp(&b.y));
-    let mut reihe = 0usize;
-    let mut reihe_y = f32::MIN;
-    let mut mit_reihe: Vec<(usize, OcrZeile)> = Vec::with_capacity(zeilen.len());
-    for z in zeilen {
-        if z.y - reihe_y > 0.5 * z.h.max(1.0) {
-            reihe += 1;
-            reihe_y = z.y;
+/// Sorts the lines from top to bottom and within one image row from left to right.
+/// The text recognition does not always return them in this order.
+fn reading_order(mut lines: Vec<OcrLine>) -> Vec<OcrLine> {
+    lines.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut row = 0usize;
+    let mut row_y = f32::MIN;
+    let mut with_row: Vec<(usize, OcrLine)> = Vec::with_capacity(lines.len());
+    for l in lines {
+        if l.y - row_y > 0.5 * l.h.max(1.0) {
+            row += 1;
+            row_y = l.y;
         }
-        mit_reihe.push((reihe, z));
+        with_row.push((row, l));
     }
-    mit_reihe.sort_by(|(ra, a), (rb, b)| ra.cmp(rb).then(a.x.total_cmp(&b.x)));
-    mit_reihe.into_iter().map(|(_, z)| z).collect()
+    with_row.sort_by(|(ra, a), (rb, b)| ra.cmp(rb).then(a.x.total_cmp(&b.x)));
+    with_row.into_iter().map(|(_, l)| l).collect()
 }
 
-/// Platzhalter für ein vom Spiel ausgeblendetes Wort.
-pub const ZENSIERT: &str = "[censored]";
+/// Placeholder for a word hidden by the game.
+pub const CENSORED: &str = "[censored]";
 
-/// Typische Teile von Systemmeldungen im Chat (Kills, Objekte, Hinweise).
-const SYSTEMTEXTE: &[&str] = &[
+/// Typical parts of system messages in the chat (kills, objectives, hints),
+/// in English and German, as the client language may be either.
+const SYSTEM_TEXTS: &[&str] = &[
     "has slain", "has been slain", "has crushed", "destroyed", "first blood", "executed", "shutdown",
     "participate in the game", "afk", "has left", "reconnected", "hat getötet", "zerstört", "ausgeführt",
-    // Team- und Serienmeldungen
+    // Team and streak announcements
     "scored an ace", "team has", "killing spree", "rampage", "unstoppable", "dominating", "godlike",
     "legendary", "double kill", "triple kill", "quadra kill", "penta kill", "has taken", "turret plating",
     "minions have spawned", "welcome to summoner", "voted to surrender", "surrender vote", "has disconnected",
     "is respawning", "has been killed", "bounties", "are available", "will spawn", "has spawned",
 ];
 
-/// Eine Fortsetzung hat keinen eigenen Absender und sieht nicht nach Systemmeldung aus
-/// (Kills enthalten "(Champion)", Hinweise wie "AFK Warning:" einen Doppelpunkt).
-fn ist_folgezeile(zeile: &str) -> bool {
-    let t = zeile.trim();
-    let klein = t.to_lowercase();
-    // Reine Zahlen stammen aus der Spieloberfläche (Gold, Schaden), nicht aus dem Chat.
-    // "o", "O", "l", "I" sind oft verlesene Ziffern ("1 ooo" = "1 000").
-    let chattext = t.chars().any(|c| c.is_alphabetic() && !"oOlI".contains(c)) || t.chars().all(|c| c == '?' || c == '!');
+/// A continuation has no sender of its own and does not look like a system message
+/// (kills contain "(Champion)", hints like "AFK Warning:" a colon).
+fn is_continuation(line: &str) -> bool {
+    let t = line.trim();
+    let lower = t.to_lowercase();
+    // Pure numbers come from the game UI (gold, damage), not from the chat.
+    // "o", "O", "l", "I" are often misread digits ("1 ooo" = "1 000").
+    let chat_text = t.chars().any(|c| c.is_alphabetic() && !"oOlI".contains(c)) || t.chars().all(|c| c == '?' || c == '!');
     !t.is_empty()
-        && chattext
-        && kopf_lesen(t).is_none()
+        && chat_text
+        && parse_head(t).is_none()
         && !t.starts_with('[')
         && !t.contains(['(', ')', ':'])
-        && !SYSTEMTEXTE.iter().any(|s| klein.contains(s))
+        && !SYSTEM_TEXTS.iter().any(|s| lower.contains(s))
 }
 
-/// Erkennt den Kopf einer Chatzeile (Zeitstempel, Kanal, Absender). Der Text darf leer sein.
-/// Zeilen ohne Absender (Kills, Systemmeldungen) liefern `None`.
-fn kopf_lesen(roh: &str) -> Option<Zeile> {
-    let mut rest = roh.trim();
-    let mut zeitstempel = String::new();
-    // Zeitstempel "[12:34]" (OCR liest Klammern manchmal als "(" oder "l").
+/// Recognizes the head of a chat line (timestamp, channel, sender). The text may be empty.
+/// Lines without a sender (kills, system messages) return `None`.
+fn parse_head(raw: &str) -> Option<Line> {
+    let mut rest = raw.trim();
+    let mut timestamp = String::new();
+    // Timestamp "[12:34]" (OCR sometimes reads brackets as "(" or "l").
     if let Some(r) = rest.strip_prefix(['[', '(']) {
-        if let Some(ende) = r.find([']', ')']) {
-            let innen = &r[..ende];
-            if innen.len() <= 6 && innen.contains(':') && innen.chars().all(|c| c.is_ascii_digit() || c == ':' || c == ' ') {
-                zeitstempel = innen.replace(' ', "");
-                rest = r[ende + 1..].trim_start();
+        if let Some(end) = r.find([']', ')']) {
+            let inner = &r[..end];
+            if inner.len() <= 6 && inner.contains(':') && inner.chars().all(|c| c.is_ascii_digit() || c == ':' || c == ' ') {
+                timestamp = inner.replace(' ', "");
+                rest = r[end + 1..].trim_start();
             }
         }
     }
-    // Kanal "[All]", "[Alle]", "[Team]", "[Party]".
-    let mut kanal_da = false;
-    for kanal in ["[All]", "[Alle]", "[Team]", "[Party]", "(All)", "(Alle)", "(Team)"] {
-        if rest.get(..kanal.len()).map(|k| k.eq_ignore_ascii_case(kanal)).unwrap_or(false) {
-            rest = rest[kanal.len()..].trim_start();
-            kanal_da = true;
+    // Channel "[All]", "[Alle]", "[Team]", "[Party]".
+    let mut has_channel = false;
+    for channel in ["[All]", "[Alle]", "[Team]", "[Party]", "(All)", "(Alle)", "(Team)"] {
+        if rest.get(..channel.len()).map(|c| c.eq_ignore_ascii_case(channel)).unwrap_or(false) {
+            rest = rest[channel.len()..].trim_start();
+            has_channel = true;
             break;
         }
     }
-    let doppelpunkt = rest.find(':')?;
-    let absender = rest[..doppelpunkt].trim();
-    let text = rest[doppelpunkt + 1..].trim();
-    if absender.is_empty() || absender.chars().count() > 40 {
+    let colon = rest.find(':')?;
+    let sender = rest[..colon].trim();
+    let text = rest[colon + 1..].trim();
+    if sender.is_empty() || sender.chars().count() > 40 {
         return None;
     }
-    // Nur Zeilen mit "(Champion)" vor dem Doppelpunkt, Zeitstempel oder Kanal akzeptieren,
-    // damit Systemtexte mit Doppelpunkt ("AFK Warning: ...") nicht als Chat zählen.
-    if zeitstempel.is_empty() && !kanal_da && !absender.ends_with(')') {
+    // Only accept lines with "(Champion)" before the colon, a timestamp or a channel,
+    // so system texts with a colon ("AFK Warning: ...") do not count as chat.
+    if timestamp.is_empty() && !has_channel && !sender.ends_with(')') {
         return None;
     }
-    Some(Zeile { zeitstempel, absender: absender.to_string(), text: text.to_string() })
+    Some(Line { timestamp, sender: sender.to_string(), text: text.to_string() })
 }
 
-/// Text ohne Zensur-Platzhalter, normalisiert.
-fn kern(text: &str) -> String {
-    normalisieren(&text.replace(ZENSIERT, ""))
+/// Text without censor placeholders, normalized.
+fn core(text: &str) -> String {
+    normalize(&text.replace(CENSORED, ""))
 }
 
-/// Gleiche Chatzeile trotz Lesefehlern. Der Absender wird oft verstümmelt gelesen,
-/// beim Ein- und Ausblenden des Chats ist der Text abgeschnitten, und hinter einem
-/// zensierten Wort fehlt manchmal der Rest. Eine Zeile ohne lesbaren Text passt daher
-/// zu jeder Zeile desselben Absenders.
-pub fn gleiche_zeile(a: &Zeile, b: &Zeile) -> bool {
-    if aehnlichkeit(&normalisieren(&a.absender), &normalisieren(&b.absender)) < 0.5 {
+/// Same chat line despite reading errors. The sender is often read mangled, the text is
+/// cut off while the chat fades in and out, and the rest behind a censored word is
+/// sometimes missing. A line without readable text therefore matches any line of the
+/// same sender.
+pub fn same_line(a: &Line, b: &Line) -> bool {
+    if similarity(&normalize(&a.sender), &normalize(&b.sender)) < 0.5 {
         return false;
     }
-    let (ka, kb) = (kern(&a.text), kern(&b.text));
-    if ka.is_empty() || kb.is_empty() {
+    let (ca, cb) = (core(&a.text), core(&b.text));
+    if ca.is_empty() || cb.is_empty() {
         return true;
     }
-    let kurz = ka.chars().count().min(kb.chars().count());
-    if kurz >= 3 && (ka.starts_with(&kb) || kb.starts_with(&ka)) {
+    let shorter = ca.chars().count().min(cb.chars().count());
+    if shorter >= 3 && (ca.starts_with(&cb) || cb.starts_with(&ca)) {
         return true;
     }
-    aehnlichkeit(&ka, &kb) >= 0.8
+    similarity(&ca, &cb) >= 0.8
 }
 
-/// Welche Zeilen des aktuellen Bildes neue Nachrichten sind.
-///
-/// Das Bild wird an den zuletzt gespeicherten Nachrichten ausgerichtet (längste
-/// gemeinsame Folge, Lesefehler erlaubt). Neue Nachrichten erscheinen im Chat immer
-/// unten. Deshalb zählen nur Zeilen nach der letzten passenden Zeile, und davon
-/// nur so viele, wie es mehr sind als gespeicherte Nachrichten nach dieser Stelle
-/// (die übrigen sind dieselben Nachrichten, nur verlesen). Fehlende, abgeschnittene
-/// oder verstümmelte Zeilen mitten im Bild werden so nie als neu gezählt.
+/// Which lines of the current image are new messages.
 #[cfg(test)]
-pub fn neue_zeilen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Vec<Zeile> {
-    abgleichen(gespeichert, jetzt).neue
+pub fn new_lines(stored: &[Line], now: &[Line]) -> Vec<Line> {
+    match_lines(stored, now).new
 }
 
-/// Ergebnis des Abgleichs eines Bildes mit den gespeicherten Nachrichten.
+/// Result of matching one image against the stored messages.
 #[derive(Debug, Default)]
-pub struct Abgleich {
-    /// Neue Nachrichten unten im Chat.
-    pub neue: Vec<Zeile>,
-    /// Gespeicherte Nachrichten, deren Text jetzt vollständiger lesbar ist:
-    /// (Index in `gespeichert`, besserer Text).
-    pub besser: Vec<(usize, String)>,
+pub struct Matched {
+    /// New messages at the bottom of the chat.
+    pub new: Vec<Line>,
+    /// Stored messages whose text is now more completely readable:
+    /// (index in `stored`, better text).
+    pub improved: Vec<(usize, String)>,
 }
 
-/// Wie `neue_zeilen`, liefert zusätzlich Nachbesserungen: War eine Nachricht nur als
-/// `[censored]` oder abgeschnitten gespeichert und zeigt das Bild jetzt mehr Text,
-/// wird dieser übernommen.
-pub fn abgleichen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Abgleich {
-    let versatz = gespeichert.len().saturating_sub(40);
-    let s = &gespeichert[versatz..];
-    let (n, m) = (s.len(), jetzt.len());
+/// Aligns the image with the most recently stored messages (longest common subsequence,
+/// reading errors allowed). New messages always appear at the bottom of the chat, so only
+/// lines after the last matching line can be new. Lines there are compared one by one
+/// with the stored messages after the anchor: matches are old, the rest is new.
+///
+/// Also returns corrections: if a message was stored only as `[censored]` or cut off and
+/// the image now shows more text, that text is taken over.
+pub fn match_lines(stored: &[Line], now: &[Line]) -> Matched {
+    let offset = stored.len().saturating_sub(40);
+    let s = &stored[offset..];
+    let (n, m) = (s.len(), now.len());
     if m == 0 {
-        return Abgleich::default();
+        return Matched::default();
     }
-    let passt: Vec<Vec<bool>> = s.iter().map(|a| jetzt.iter().map(|b| gleiche_zeile(a, b)).collect()).collect();
+    let fits: Vec<Vec<bool>> = s.iter().map(|a| now.iter().map(|b| same_line(a, b)).collect()).collect();
     let mut dp = vec![vec![0u16; m + 1]; n + 1];
     for i in 1..=n {
         for j in 1..=m {
-            let diagonal = if passt[i - 1][j - 1] { dp[i - 1][j - 1] + 1 } else { 0 };
+            let diagonal = if fits[i - 1][j - 1] { dp[i - 1][j - 1] + 1 } else { 0 };
             dp[i][j] = diagonal.max(dp[i - 1][j]).max(dp[i][j - 1]);
         }
     }
-    // Vom Ende her die letzte nötige Übereinstimmung suchen. Bildzeilen werden zuerst
-    // übersprungen, damit die jüngste gespeicherte Nachricht so früh wie möglich im Bild
-    // verankert wird (zwei gleiche "you" hintereinander zählen dann richtig).
+    // Find the last required match from the end. Image lines are skipped first, so the
+    // newest stored message is anchored as early as possible in the image (two identical
+    // "you" in a row are then counted correctly).
     let (mut i, mut j) = (n, m);
-    let mut paare = Vec::new();
+    let mut pairs = Vec::new();
     while i > 0 && j > 0 {
         if dp[i][j - 1] == dp[i][j] {
             j -= 1;
         } else if dp[i - 1][j] == dp[i][j] {
             i -= 1;
         } else {
-            paare.push((i - 1, j - 1));
+            pairs.push((i - 1, j - 1));
             i -= 1;
             j -= 1;
         }
     }
-    let neue = match paare.first() {
-        // Nichts passt: Chat war ausgeblendet, alles im Bild ist neu.
-        None => jetzt.to_vec(),
-        // Bildzeilen nach dem Anker der Reihe nach mit den gespeicherten Nachrichten nach
-        // dem Anker vergleichen: Passende sind alt, der Rest ist neu. Verlesene Zeilen,
-        // die dabei fälschlich als neu gelten, fängt die Bestätigung über zwei Bilder ab.
+    let new = match pairs.first() {
+        // Nothing matches: the chat was hidden, everything in the image is new.
+        None => now.to_vec(),
+        // Misread lines that wrongly count as new here are caught by the confirmation
+        // over two images.
         Some(&(si, cj)) => {
             let rest = &s[si + 1..];
             let mut p = 0;
-            let mut neu = Vec::new();
-            for zeile in &jetzt[cj + 1..] {
-                match (p..rest.len()).find(|&k| gleiche_zeile(&rest[k], zeile)) {
+            let mut new = Vec::new();
+            for line in &now[cj + 1..] {
+                match (p..rest.len()).find(|&k| same_line(&rest[k], line)) {
                     Some(k) => p = k + 1,
-                    None => neu.push(zeile.clone()),
+                    None => new.push(line.clone()),
                 }
             }
-            neu
+            new
         }
     };
-    let besser = paare
+    let improved = pairs
         .iter()
         .filter_map(|&(si, cj)| {
-            let (alt, neu) = (kern(&s[si].text), kern(&jetzt[cj].text));
-            // Ein vorhandenes "[censored]" vor echtem Text nicht durch eine Lesart ohne Lücke ersetzen.
-            let zensur_bleibt = alt.is_empty() || jetzt[cj].text.starts_with(ZENSIERT) == s[si].text.starts_with(ZENSIERT);
-            let vollstaendiger = !neu.is_empty() && neu.len() > alt.len() && neu.starts_with(&alt) && zensur_bleibt;
-            vollstaendiger.then(|| (versatz + si, jetzt[cj].text.clone()))
+            let (old, new) = (core(&s[si].text), core(&now[cj].text));
+            // Do not replace an existing "[censored]" before real text with a reading without the gap.
+            let censor_kept = old.is_empty() || now[cj].text.starts_with(CENSORED) == s[si].text.starts_with(CENSORED);
+            let more_complete = !new.is_empty() && new.len() > old.len() && new.starts_with(&old) && censor_kept;
+            more_complete.then(|| (offset + si, now[cj].text.clone()))
         })
         .collect();
-    Abgleich { neue, besser }
+    Matched { new, improved }
 }
 
-/// Neue Zeilen zählen erst, wenn sie auch im vorigen Bild schon neu waren.
-/// Das filtert einmalige Lesefehler heraus, kostet aber eine Aufnahme Verzögerung.
-pub fn bestaetigte(kandidaten_vorher: &[Zeile], neue: &[Zeile]) -> Vec<Zeile> {
-    let mut frei = vec![true; kandidaten_vorher.len()];
-    neue.iter()
-        .filter(|n| match (0..kandidaten_vorher.len()).find(|&i| frei[i] && gleiche_zeile(&kandidaten_vorher[i], n)) {
+/// New lines only count once they were already new in the previous image.
+/// This filters out one-off reading errors, at the cost of one capture of delay.
+pub fn confirmed(previous_candidates: &[Line], new: &[Line]) -> Vec<Line> {
+    let mut free = vec![true; previous_candidates.len()];
+    new.iter()
+        .filter(|n| match (0..previous_candidates.len()).find(|&i| free[i] && same_line(&previous_candidates[i], n)) {
             Some(i) => {
-                frei[i] = false;
+                free[i] = false;
                 true
             }
             None => false,
@@ -487,28 +482,28 @@ pub fn bestaetigte(kandidaten_vorher: &[Zeile], neue: &[Zeile]) -> Vec<Zeile> {
         .collect()
 }
 
-/// Vergleichsschlüssel: nur Kleinbuchstaben und Ziffern.
-pub fn normalisieren(s: &str) -> String {
+/// Comparison key: lowercase letters and digits only.
+pub fn normalize(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
 }
 
-/// Ähnlichkeit 0.0 bis 1.0 (Levenshtein), um OCR-Lesefehler derselben Zeile zu erkennen.
-pub fn aehnlichkeit(a: &str, b: &str) -> f32 {
+/// Similarity 0.0 to 1.0 (Levenshtein), to recognize OCR reading errors of the same line.
+pub fn similarity(a: &str, b: &str) -> f32 {
     let a: Vec<char> = a.chars().collect();
     let b: Vec<char> = b.chars().collect();
     if a.is_empty() && b.is_empty() {
         return 1.0;
     }
-    let mut vorher: Vec<usize> = (0..=b.len()).collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
     for i in 1..=a.len() {
-        let mut aktuell = vec![i; b.len() + 1];
+        let mut cur = vec![i; b.len() + 1];
         for j in 1..=b.len() {
-            let kosten = if a[i - 1] == b[j - 1] { 0 } else { 1 };
-            aktuell[j] = (vorher[j] + 1).min(aktuell[j - 1] + 1).min(vorher[j - 1] + kosten);
+            let cost = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            cur[j] = (prev[j] + 1).min(cur[j - 1] + 1).min(prev[j - 1] + cost);
         }
-        vorher = aktuell;
+        prev = cur;
     }
-    1.0 - vorher[b.len()] as f32 / a.len().max(b.len()) as f32
+    1.0 - prev[b.len()] as f32 / a.len().max(b.len()) as f32
 }
 
 #[cfg(test)]
@@ -516,23 +511,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn zeilen() {
+    fn lines() {
         assert_eq!(
-            zeile_lesen("[12:34] [All] Kevin (Ahri): gg ez noobs"),
-            Some(Zeile { zeitstempel: "12:34".into(), absender: "Kevin (Ahri)".into(), text: "gg ez noobs".into() })
+            parse_line("[12:34] [All] Kevin (Ahri): gg ez noobs"),
+            Some(Line { timestamp: "12:34".into(), sender: "Kevin (Ahri)".into(), text: "gg ez noobs".into() })
         );
-        assert_eq!(zeile_lesen("Kevin (Ahri): drag 1 min").map(|z| z.text), Some("drag 1 min".into()));
-        assert_eq!(zeile_lesen("Kevin has slain Tom for first blood!"), None);
-        assert_eq!(zeile_lesen("Drache: 1:20"), None);
-        assert_eq!(zeile_lesen("[03:10] Tom (Lux): sry").map(|z| z.zeitstempel), Some("03:10".into()));
+        assert_eq!(parse_line("Kevin (Ahri): drag 1 min").map(|l| l.text), Some("drag 1 min".into()));
+        assert_eq!(parse_line("Kevin has slain Tom for first blood!"), None);
+        assert_eq!(parse_line("Dragon: 1:20"), None);
+        assert_eq!(parse_line("[03:10] Tom (Lux): sry").map(|l| l.timestamp), Some("03:10".into()));
     }
 
-    /// Echte OCR-Ausgabe aus einem Custom Game am 2026-12-12.
     #[test]
-    fn zweizeilig_aus_dem_spiel() {
-        // (Text, x, Reihe). Zeilenhöhe 20 px.
-        let o = |t: &str, x: f32, reihe: f32| OcrZeile { text: t.into(), x, y: reihe * 24.0, h: 20.0 };
-        let roh = vec![
+    fn history_lines() {
+        let l = history_line("  174   362  34  [Team] A (Lux): hi there").unwrap();
+        assert_eq!((l.x, l.y, l.h, l.text.as_str()), (174.0, 362.0, 34.0, "[Team] A (Lux): hi there"));
+    }
+
+    /// Real OCR output from a custom game on 2026-12-12.
+    #[test]
+    fn two_lines_from_the_game() {
+        // (text, x, row). Line height 20 px.
+        let o = |t: &str, x: f32, row: f32| OcrLine { text: t.into(), x, y: row * 24.0, h: 20.0 };
+        let raw = vec![
             o("Type {help for a list of commands", 0.0, 0.0),
             o("AFK Warning: You must become active and participate in the game or you will be marked", 0.0, 1.0),
             o("[Team] Shaclowns (Akshan):", 0.0, 2.0),
@@ -540,124 +541,120 @@ mod tests {
             o("[Team] Shaclown kshan):", 0.0, 3.0),
             o("you", 330.0, 3.0),
             o("[Team] Shaclowns (Akshan): gg", 0.0, 4.0),
-            o("Kevin (Ahri): das ist eine lange Nachricht die", 0.0, 5.0),
-            o("umbricht", 2.0, 6.0),
+            o("Kevin (Ahri): this is a long message that", 0.0, 5.0),
+            o("wraps", 2.0, 6.0),
         ];
-        let z = zeilen_lesen(&roh);
-        let texte: Vec<&str> = z.iter().map(|z| z.text.as_str()).collect();
-        assert_eq!(texte, ["[censored] you", "[censored] you", "gg", "das ist eine lange Nachricht die umbricht"]);
+        let lines = parse_lines(&raw);
+        let texts: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
+        assert_eq!(texts, ["[censored] you", "[censored] you", "gg", "this is a long message that wraps"]);
     }
 
-    /// "go fuck yourself" mit Schimpfwortfilter, echte Lage aus dem Spiel.
+    /// "go fuck yourself" with the profanity filter, real positions from the game.
     #[test]
-    fn zensiertes_wort() {
-        let o = |t: &str, x: f32, y: f32| OcrZeile { text: t.into(), x, y, h: 34.0 };
-        let roh = vec![
+    fn censored_word() {
+        let o = |t: &str, x: f32, y: f32| OcrLine { text: t.into(), x, y, h: 34.0 };
+        let raw = vec![
             o("[Team] Shaclowns (Akshan): go", 174.0, 186.0),
             o("yoursefl", 724.0, 186.0),
             o("[Team] Shaclowns (Akshan):", 174.0, 362.0),
             o("yourself", 678.0, 362.0),
         ];
-        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["go [censored] yoursefl", "[censored] yourself"]);
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["go [censored] yoursefl", "[censored] yourself"]);
     }
 
-    /// Falsche Reihenfolge und Systemtexte aus dem Spiel am 2026-12-12.
+    /// Wrong order and system texts from the game on 2026-12-12.
     #[test]
-    fn systemtexte_nicht_anhaengen() {
-        let o = |t: &str, x: f32, reihe: f32| OcrZeile { text: t.into(), x, y: reihe * 24.0, h: 20.0 };
-        let roh = lesereihenfolge(vec![
+    fn system_texts_not_appended() {
+        let o = |t: &str, x: f32, row: f32| OcrLine { text: t.into(), x, y: row * 24.0, h: 20.0 };
+        let raw = reading_order(vec![
             o("[Team] Shaclowns (Akshan): gg", 0.0, 2.0),
             o("AFK Warning: You must become active", 0.0, 0.0),
             o("and participate in the game or you will be marked", 0.0, 1.0),
             o("ShaclowßAk5han) has crushed the Eye of the", 0.0, 3.0),
             o("Herald", 0.0, 4.0),
         ]);
-        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["gg"]);
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["gg"]);
     }
 
     #[test]
-    fn ace_meldung_nicht_anhaengen() {
-        // Aufnahme aus dem Spiel: Absender verschluckt, darunter die Ace-Meldung.
-        let o = |t: &str, x: f32, y: f32, h: f32| OcrZeile { text: t.into(), x, y, h };
-        let roh = lesereihenfolge(vec![
+    fn ace_message_not_appended() {
+        // Capture from the game: sender swallowed, the ace announcement below.
+        let o = |t: &str, x: f32, y: f32, h: f32| OcrLine { text: t.into(), x, y, h };
+        let raw = reading_order(vec![
             o("[Team] Shaclowns (Akshan): are you smurfing?", 172.0, 316.0, 34.0),
             o("Ally team has scored an ace!", 172.0, 360.0, 36.0),
             o("[Team] Shaclowns (Akshan): gg", 172.0, 404.0, 34.0),
             o("Shaclowns (Akshan): smurf?", 172.0, 448.0, 34.0),
             o("Ally team has scored an ace!", 172.0, 480.0, 26.0),
         ]);
-        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["are you smurfing?", "gg", "smurf?"]);
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["are you smurfing?", "gg", "smurf?"]);
     }
 
     #[test]
-    fn nachbessern() {
-        let s = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "[censored]")];
-        let bild = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "gj")];
-        let a = abgleichen(&s, &bild);
-        assert!(a.neue.is_empty());
-        assert_eq!(a.besser, [(1, "gj".to_string())]);
-        // Zahlen aus der Oberfläche werden nicht angehängt.
-        let o = |t: &str, x: f32| OcrZeile { text: t.into(), x, y: 0.0, h: 34.0 };
-        let roh = vec![o("[Team] A (Lux): you bastard", 174.0), o("1100", 900.0), o("1 ooo", 1000.0)];
-        assert_eq!(zeilen_lesen(&roh)[0].text, "you bastard");
+    fn corrections() {
+        let s = vec![l("A (Lux)", "you bastard"), l("A (Lux)", "[censored]")];
+        let image = vec![l("A (Lux)", "you bastard"), l("A (Lux)", "gj")];
+        let m = match_lines(&s, &image);
+        assert!(m.new.is_empty());
+        assert_eq!(m.improved, [(1, "gj".to_string())]);
+        // Numbers from the UI are not appended.
+        let o = |t: &str, x: f32| OcrLine { text: t.into(), x, y: 0.0, h: 34.0 };
+        let raw = vec![o("[Team] A (Lux): you bastard", 174.0), o("1100", 900.0), o("1 ooo", 1000.0)];
+        assert_eq!(parse_lines(&raw)[0].text, "you bastard");
     }
 
     #[test]
-    fn erst_im_zweiten_bild_zaehlen() {
-        let a = z("Kevin (Ahri)", "gg");
-        let muell = z("Kevin (Ahri)", "gq and partic");
-        assert!(bestaetigte(&[], &[a.clone()]).is_empty());
-        assert_eq!(bestaetigte(&[a.clone()], &[a.clone()]).len(), 1);
-        assert!(bestaetigte(&[muell], &[a.clone()]).is_empty());
+    fn count_only_in_second_image() {
+        let a = l("Kevin (Ahri)", "gg");
+        let junk = l("Kevin (Ahri)", "gq and partic");
+        assert!(confirmed(&[], &[a.clone()]).is_empty());
+        assert_eq!(confirmed(&[a.clone()], &[a.clone()]).len(), 1);
+        assert!(confirmed(&[junk], &[a.clone()]).is_empty());
     }
 
-    /// Verschluckte Kopfzeile: das verwaiste "you" darf nicht an die Nachricht davor.
+    /// Swallowed head line: the orphaned "you" must not be attached to the message before.
     #[test]
-    fn verschluckter_absender() {
-        let o = |t: &str, x: f32, reihe: f32| OcrZeile { text: t.into(), x, y: reihe * 24.0, h: 20.0 };
-        let roh = vec![
-            o("[Team] Shaclowns (Akshan):", 0.0, 2.0),
-            o("you", 330.0, 2.0),
-            o("you", 330.0, 3.0),
-        ];
-        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["[censored] you"]);
+    fn swallowed_sender() {
+        let o = |t: &str, x: f32, row: f32| OcrLine { text: t.into(), x, y: row * 24.0, h: 20.0 };
+        let raw = vec![o("[Team] Shaclowns (Akshan):", 0.0, 2.0), o("you", 330.0, 2.0), o("you", 330.0, 3.0)];
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["[censored] you"]);
     }
 
-    fn z(absender: &str, text: &str) -> Zeile {
-        Zeile { zeitstempel: String::new(), absender: absender.into(), text: text.into() }
+    fn l(sender: &str, text: &str) -> Line {
+        Line { timestamp: String::new(), sender: sender.into(), text: text.into() }
     }
 
     #[test]
-    fn neue_zeilen_erkennen() {
-        let a = z("Shaclowns (Akshan)", "you");
-        let a_verlesen = z("Shaclown kshan)", "you");
-        let b = z("Shaclowns (Akshan)", "gg");
-        let c = z("Kevin (Ahri)", "drag 1 min");
-        let anzahl = |g: &[Zeile], j: &[Zeile]| neue_zeilen(g, j).len();
-        // Zweites "you" ist neu, nicht doppelt.
-        assert_eq!(anzahl(&[a.clone()], &[a.clone(), a_verlesen.clone()]), 1);
-        // Normales Weiterscrollen.
-        assert_eq!(neue_zeilen(&[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone(), c.clone()]), [c.clone()]);
-        // Nichts Neues, Lesefehler im Absender.
-        assert_eq!(anzahl(&[a.clone(), b.clone()], &[a_verlesen.clone(), b.clone()]), 0);
-        // Oben ausgeblendet.
-        assert_eq!(anzahl(&[a.clone(), b.clone(), c.clone()], &[c.clone()]), 0);
-        // Chat war ganz weg, neue Nachricht allein.
-        assert_eq!(anzahl(&[a.clone(), b.clone()], &[c.clone()]), 1);
-        // Eine Zeile im Bild verschluckt, danach wieder da: keine Doppelten.
-        assert_eq!(anzahl(&[a.clone(), b.clone(), c.clone()], &[a.clone(), c.clone()]), 0);
-        assert_eq!(anzahl(&[a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()]), 0);
-        // Chat wieder geöffnet, voller Verlauf.
-        assert_eq!(anzahl(&[a.clone(), a.clone(), b.clone(), c.clone()], &[a.clone(), a.clone(), b.clone(), c.clone()]), 0);
+    fn detect_new_lines() {
+        let a = l("Shaclowns (Akshan)", "you");
+        let a_misread = l("Shaclown kshan)", "you");
+        let b = l("Shaclowns (Akshan)", "gg");
+        let c = l("Kevin (Ahri)", "drag 1 min");
+        let count = |s: &[Line], n: &[Line]| new_lines(s, n).len();
+        // The second "you" is new, not a duplicate.
+        assert_eq!(count(&[a.clone()], &[a.clone(), a_misread.clone()]), 1);
+        // Normal scrolling.
+        assert_eq!(new_lines(&[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone(), c.clone()]), [c.clone()]);
+        // Nothing new, reading error in the sender.
+        assert_eq!(count(&[a.clone(), b.clone()], &[a_misread.clone(), b.clone()]), 0);
+        // Faded out at the top.
+        assert_eq!(count(&[a.clone(), b.clone(), c.clone()], &[c.clone()]), 0);
+        // Chat was gone entirely, new message alone.
+        assert_eq!(count(&[a.clone(), b.clone()], &[c.clone()]), 1);
+        // One line swallowed in the image, then back again: no duplicates.
+        assert_eq!(count(&[a.clone(), b.clone(), c.clone()], &[a.clone(), c.clone()]), 0);
+        assert_eq!(count(&[a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()]), 0);
+        // Chat opened again, full history.
+        assert_eq!(count(&[a.clone(), a.clone(), b.clone(), c.clone()], &[a.clone(), a.clone(), b.clone(), c.clone()]), 0);
     }
 
     #[test]
-    fn aehnlich() {
-        assert!(aehnlichkeit("kevinahriggeznoobs", "kevlnahriggeznoobs") > 0.9);
-        assert!(aehnlichkeit("abc", "xyz") < 0.1);
+    fn similar() {
+        assert!(similarity("kevinahriggeznoobs", "kevlnahriggeznoobs") > 0.9);
+        assert!(similarity("abc", "xyz") < 0.1);
     }
 }
