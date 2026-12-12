@@ -62,7 +62,7 @@ const day = ms => new Date(ms).toLocaleDateString("en-GB", { day: "2-digit", mon
 
 function count(games) {
   const c = { positive: 0, negative: 0, neutral: 0, toxic: 0, messages: 0 };
-  for (const g of games) for (const m of g.messages) { c.messages++; if (m.rating) c[m.rating]++; if (m.toxic) c.toxic++; }
+  for (const g of games) for (const m of g.messages) { if (m.rating === "ping") continue; c.messages++; if (m.rating) c[m.rating]++; if (m.toxic) c.toxic++; }
   return c;
 }
 function insults(games, max) {

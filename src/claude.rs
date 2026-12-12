@@ -61,8 +61,9 @@ For each message:\n\
 - Only assume sarcasm when it is clearly recognizable: the previous messages show frustration or an argument, or there are clear signs like \"/s\", \"wow great job...\" after blaming someone, exaggerated praise with a mocking emote. Without such signs take messages literally: \"well that went really good\" is positive.\n\
 - Gaming compliments are positive even if they sound like an accusation: \"are you smurfing\", \"smurf?\", \"how are you so good\", \"stop smurfing pls\", \"youre cracked\", \"insane\". Only negative if clearly meant as a put-down (\"smurf kid ruining games\").\n\
 - s = \"neu\": plain information or coordination (\"drag 1 min\", \"mid mia\", \"ok\", pick coordination, timers).\n\
+- s = \"ping\": automated alt-click pings, not typed by a person: a champion name followed by an item, ability or summoner spell (\"Vayne Sheen\", \"Ambessa Eclipse\", \"Sona Flash\", \"Vayne R\"), item or status texts (\"Essence Reaver\", \"- Ready\", \"Mana 12%\", \"1329 Gold\", \"Warwick - Alive\"). Leftover garbage from the game UI after a ping does not change this.\n\
 - t = true only for toxic behavior: insults, racism, sexism, threats, wishing harm, deliberately tearing a person down. Otherwise false.\n\
-- [censored] stands for a swear word hidden by the game's filter. Messages like \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" are insults: s = \"neg\", t = true. Garbled characters in the middle of a sentence can also be a filtered swear word.\n\
+- [censored] stands for a swear word hidden by the game's filter. Messages like \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" are insults: s = \"neg\", t = true. Garbled characters in the middle of a sentence can also be a filtered swear word. But [censored] can also be a text recognition artifact (a gap in the line): if the words around it do not form an insult, ignore [censored] and rate the rest, e.g. \"Vayne [censored] r razor\" is a ping, \"mb sry [censored] ProVenT\" is an apology.\n\
 - e: only if t = true and the message is not in English: a short English translation of its meaning, without explanation. English messages containing [censored] count as English: no e. Otherwise omit e.\n\
 Reply only with a JSON array, one entry per message, without any other text:\n\
 [{\"i\":0,\"s\":\"neu\",\"t\":false},{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}]\n\nMessages:\n",
@@ -89,9 +90,10 @@ pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, 
             "pos" => Rating::Positive,
             "neg" => Rating::Negative,
             "neu" => Rating::Neutral,
+            "ping" => Rating::Ping,
             _ => continue,
         };
-        let toxic = e.get("t").and_then(|x| x.as_bool()).unwrap_or(false);
+        let toxic = rating != Rating::Ping && e.get("t").and_then(|x| x.as_bool()).unwrap_or(false);
         let translation = e
             .get("e")
             .and_then(|x| x.as_str())

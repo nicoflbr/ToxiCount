@@ -357,6 +357,37 @@ fn parse_head(raw: &str) -> Option<Line> {
     Some(Line { timestamp, sender: sender.to_string(), text: text.to_string() })
 }
 
+/// Summoner spells, as they appear in pings like "Sona Flash".
+const SUMMONER_SPELLS: &[&str] = &["flash", "heal", "teleport", "ignite", "exhaust", "barrier", "cleanse", "ghost", "smite", "clarity"];
+/// Status texts of alt-click pings.
+const PING_TEXTS: &[&str] = &[
+    "- ready", "-ready", "- can purchase", "- need ", "- not learned", "- alive", "- dead", "- on cooldown",
+    "cooldown", "towards level", "in range:", "wait for ", " used ", "- purchased",
+];
+
+/// Automated alt-click ping (spell, item, cooldown or status) instead of a typed message.
+/// Catches the obvious cases; Claude marks the rest ("Vayne Sheen") as "ping".
+pub fn is_ping(text: &str) -> bool {
+    let t = text.replace(CENSORED, " ").to_lowercase();
+    let t = t.trim();
+    if PING_TEXTS.iter().any(|p| t.contains(p)) {
+        return true;
+    }
+    let words: Vec<&str> = t.split_whitespace().collect();
+    // "Mana 12%", "Health 40%", "1329 Gold"
+    if words.len() == 2 && ((words[1].ends_with('%') && matches!(words[0], "mana" | "health" | "energy")) || (words[1] == "gold" && words[0].chars().all(|c| c.is_ascii_digit()))) {
+        return true;
+    }
+    // "Sona Flash", "Vayne R"
+    if (2..=3).contains(&words.len()) {
+        let last = words[words.len() - 1].trim_matches(|c: char| !c.is_alphanumeric());
+        if SUMMONER_SPELLS.contains(&last) || matches!(last, "q" | "w" | "e" | "r") {
+            return true;
+        }
+    }
+    false
+}
+
 /// Text without censor placeholders, normalized.
 fn core(text: &str) -> String {
     normalize(&text.replace(CENSORED, ""))
@@ -650,6 +681,22 @@ mod tests {
         assert_eq!(count(&[a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()]), 0);
         // Chat opened again, full history.
         assert_eq!(count(&[a.clone(), a.clone(), b.clone(), c.clone()], &[a.clone(), a.clone(), b.clone(), c.clone()]), 0);
+    }
+
+    /// Pings from a real game on 2026-12-12.
+    #[test]
+    fn pings() {
+        for t in [
+            "Exhaust - Ready [censored] COMMON", "Sona used Heal", "E -Ready", "82% towards Level 2", "Mana 12%",
+            "R - Not learned yet", "1329 Gold", "B. F. Sword - Can purchase", "Ambessa Teleport", "Sona Flash",
+            "Mikael's Blessing - Need 358 gold", "Vayne R", "Warwick - Alive", "Wait For R - 0s",
+            "R - Ready (In range: Shaco, Caren)", "Vayne used Barrier [censored] Sh",
+        ] {
+            assert!(is_ping(t), "{t}");
+        }
+        for t in ["early gank bot if possible", "gj", "xd", "garen dont play without shaco ?", "mb sry", "flash", "go [censored] yourself", "used to be good"] {
+            assert!(!is_ping(t), "{t}");
+        }
     }
 
     #[test]

@@ -15,6 +15,9 @@ pub enum Rating {
     #[serde(alias = "negativ")]
     Negative,
     Neutral,
+    /// Automated alt-click ping (spell, item, cooldown or status), not typed by a person.
+    /// Kept so the OCR recognizes the line again, but not counted anywhere.
+    Ping,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -115,6 +118,7 @@ impl Game {
                 Some(Rating::Positive) => c.positive += 1,
                 Some(Rating::Negative) => c.negative += 1,
                 Some(Rating::Neutral) => c.neutral += 1,
+                Some(Rating::Ping) => continue,
                 None => c.pending += 1,
             }
             if m.toxic {

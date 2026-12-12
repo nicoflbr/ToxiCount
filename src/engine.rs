@@ -355,6 +355,12 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             let key = format!("ocr|{}|{}", line.timestamp, ocr::normalize(&format!("{}{}", line.sender, line.text)));
             let now = chrono::Local::now().timestamp_millis();
             game.add(key, now, "ingame", line.sender.clone(), line.text.clone(), false);
+            // Obvious pings need no rating by Claude.
+            if ocr::is_ping(&line.text) {
+                if let Some(m) = game.messages.last_mut() {
+                    m.rating = Some(Rating::Ping);
+                }
+            }
         }
         if !new.is_empty() || corrected {
             game.save();

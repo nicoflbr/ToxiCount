@@ -13,7 +13,7 @@ function badgeProgress(games) {
   const p = { insults: 0, positive: 0, games: 0, clean: 0 };
   for (const g of games) {
     let tox = 0, pos = 0, pending = 0, rated = 0;
-    for (const m of g.messages) { if (m.toxic) tox++; if (m.rating === "positive") pos++; if (!m.rating) pending++; else rated++; }
+    for (const m of g.messages) { if (m.rating === "ping") continue; if (m.toxic) tox++; if (m.rating === "positive") pos++; if (!m.rating) pending++; else rated++; }
     p.insults += tox; p.positive += pos;
     if (g.result === "cancelled") continue;
     p.games++;

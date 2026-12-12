@@ -120,6 +120,7 @@ const sourceText = { champselect: "Champ select", ingame: "In game", postgame: "
 function count(game) {
   const c = { positive: 0, negative: 0, neutral: 0, toxic: 0, pending: 0 };
   for (const m of game.messages) {
+    if (m.rating === "ping") continue;
     if (m.rating) c[m.rating]++; else c.pending++;
     if (m.toxic) c.toxic++;
   }
@@ -248,13 +249,14 @@ function detail() {
   if (!g) { el.innerHTML = '<div class="empty">Click a game in the list</div>'; return; }
   const c = count(g);
   const toxic = g.messages.filter(m => m.toxic);
+  const chat = g.messages.filter(m => m.rating !== "ping"), pings = g.messages.length - chat.length;
   let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
-    <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}</span></p>`;
+    <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? " · " + pings + " pings ignored" : ""}</span></p>`;
   if (toxic.length) {
     html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxic.map(message).join("");
     html += `<h2>All messages</h2>`;
   }
-  html += g.messages.length ? g.messages.map(message).join("") : '<div class="empty">No messages</div>';
+  html += chat.length ? chat.map(message).join("") : '<div class="empty">No messages</div>';
   el.innerHTML = html;
 }
 
