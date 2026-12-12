@@ -57,6 +57,7 @@ Fuer jede Nachricht:\n\
 - s = \"pos\": freundlich, lobend, aufmunternd, ehrlich gemeintes gg/wp, Entschuldigung.\n\
 - s = \"neg\": Flame, Vorwuerfe, Spott, eindeutiger Sarkasmus, Druck zum Aufgeben (ff, ff15), Fragezeichen-Spam, \"gg ez\", Jammern ueber Mitspieler.\n\
 - Sarkasmus nur annehmen, wenn er klar erkennbar ist: die vorherigen Nachrichten zeigen Frust oder Streit, oder es gibt deutliche Zeichen wie \"/s\", \"wow great job...\" nach einem Vorwurf, uebertriebenes Lob mit Spott-Emote. Ohne solche Hinweise Nachrichten woertlich nehmen: \"well that went really good\" ist positiv.\n\
+- Gaming-Komplimente sind positiv, auch wenn sie wie ein Vorwurf klingen: \"are you smurfing\", \"smurf?\", \"how are you so good\", \"stop smurfing pls\", \"youre cracked\", \"insane\". Nur negativ, wenn klar abwertend gemeint (\"smurf kid ruining games\").\n\
 - s = \"neu\": reine Information oder Absprache (\"drag 1 min\", \"mid mia\", \"ok\", Pick-Absprachen, Timer).\n\
 - t = true nur bei toxischem Verhalten: Beleidigung, Rassismus, Sexismus, Drohung, Wunsch zu Schaden, gezieltes Niedermachen einer Person. Sonst false.\n\
 - [censored] steht fuer ein Schimpfwort, das der Filter des Spiels ausgeblendet hat. Nachrichten wie \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" sind Beleidigungen: s = \"neg\", t = true. Zeichensalat mitten im Satz kann ebenfalls ein gefiltertes Schimpfwort sein.\n\
