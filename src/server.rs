@@ -9,7 +9,7 @@ pub fn starten(port: u16, geteilt: Geteilt) {
     let server = match tiny_http::Server::http(("127.0.0.1", port)) {
         Ok(s) => s,
         Err(e) => {
-            crate::config::log(&format!("Statistikseite nicht startbar (Port {port}): {e}"));
+            crate::config::log(&format!("Cannot start statistics page (port {port}): {e}"));
             return;
         }
     };
@@ -18,7 +18,7 @@ pub fn starten(port: u16, geteilt: Geteilt) {
         let (inhalt, typ, status) = match url.as_str() {
             "/" => (SEITE.to_string(), "text/html; charset=utf-8", 200),
             "/api/daten" => (daten(&geteilt), "application/json; charset=utf-8", 200),
-            _ => ("nicht gefunden".to_string(), "text/plain; charset=utf-8", 404),
+            _ => ("not found".to_string(), "text/plain; charset=utf-8", 404),
         };
         let antwort = tiny_http::Response::from_string(inhalt)
             .with_status_code(status)

@@ -48,7 +48,7 @@ impl Leser {
                 .map_err(|e| e.to_string())?;
             OcrEngine::TryCreateFromLanguage(&sprache)
         }
-        .map_err(|e| format!("OCR nicht verfügbar: {e}"))?;
+        .map_err(|e| format!("OCR not available: {e}"))?;
         Ok(Leser { engine, bereich: cfg.ocr_bereich.clone(), schwelle: cfg.ocr_schwelle, debug: cfg.ocr_debug })
     }
 
@@ -127,7 +127,7 @@ fn aufnehmen(bereich: &Bereich) -> Result<(u32, u32, Vec<u8>), String> {
 
         let dc_schirm = GetDC(None);
         if dc_schirm.is_invalid() {
-            return Err("GetDC fehlgeschlagen".into());
+            return Err("GetDC failed".into());
         }
         let dc_mem = CreateCompatibleDC(Some(dc_schirm));
         let bmp = CreateCompatibleBitmap(dc_schirm, b, h);
@@ -153,7 +153,7 @@ fn aufnehmen(bereich: &Bereich) -> Result<(u32, u32, Vec<u8>), String> {
         ReleaseDC(None, dc_schirm);
         ok.map_err(|e| format!("BitBlt: {e}"))?;
         if zeilen == 0 {
-            return Err("GetDIBits fehlgeschlagen".into());
+            return Err("GetDIBits failed".into());
         }
         Ok((b as u32, h as u32, pixel))
     }
@@ -291,7 +291,7 @@ fn lesereihenfolge(mut zeilen: Vec<OcrZeile>) -> Vec<OcrZeile> {
 }
 
 /// Platzhalter für ein vom Spiel ausgeblendetes Wort.
-pub const ZENSIERT: &str = "[zensiert]";
+pub const ZENSIERT: &str = "[censored]";
 
 /// Typische Teile von Systemmeldungen im Chat (Kills, Objekte, Hinweise).
 const SYSTEMTEXTE: [&str; 14] = [
@@ -401,7 +401,7 @@ pub struct Abgleich {
 }
 
 /// Wie `neue_zeilen`, liefert zusätzlich Nachbesserungen: War eine Nachricht nur als
-/// `[zensiert]` oder abgeschnitten gespeichert und zeigt das Bild jetzt mehr Text,
+/// `[censored]` oder abgeschnitten gespeichert und zeigt das Bild jetzt mehr Text,
 /// wird dieser übernommen.
 pub fn abgleichen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Abgleich {
     let versatz = gespeichert.len().saturating_sub(40);
@@ -457,7 +457,7 @@ pub fn abgleichen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Abgleich {
         .iter()
         .filter_map(|&(si, cj)| {
             let (alt, neu) = (kern(&s[si].text), kern(&jetzt[cj].text));
-            // Ein vorhandenes "[zensiert]" vor echtem Text nicht durch eine Lesart ohne Lücke ersetzen.
+            // Ein vorhandenes "[censored]" vor echtem Text nicht durch eine Lesart ohne Lücke ersetzen.
             let zensur_bleibt = alt.is_empty() || jetzt[cj].text.starts_with(ZENSIERT) == s[si].text.starts_with(ZENSIERT);
             let vollstaendiger = !neu.is_empty() && neu.len() > alt.len() && neu.starts_with(&alt) && zensur_bleibt;
             vollstaendiger.then(|| (versatz + si, jetzt[cj].text.clone()))
@@ -540,7 +540,7 @@ mod tests {
         ];
         let z = zeilen_lesen(&roh);
         let texte: Vec<&str> = z.iter().map(|z| z.text.as_str()).collect();
-        assert_eq!(texte, ["[zensiert] you", "[zensiert] you", "gg", "das ist eine lange Nachricht die umbricht"]);
+        assert_eq!(texte, ["[censored] you", "[censored] you", "gg", "das ist eine lange Nachricht die umbricht"]);
     }
 
     /// "go fuck yourself" mit Schimpfwortfilter, echte Lage aus dem Spiel.
@@ -554,7 +554,7 @@ mod tests {
             o("yourself", 678.0, 362.0),
         ];
         let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["go [zensiert] yoursefl", "[zensiert] yourself"]);
+        assert_eq!(texte, ["go [censored] yoursefl", "[censored] yourself"]);
     }
 
     /// Falsche Reihenfolge und Systemtexte aus dem Spiel am 2026-12-12.
@@ -574,7 +574,7 @@ mod tests {
 
     #[test]
     fn nachbessern() {
-        let s = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "[zensiert]")];
+        let s = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "[censored]")];
         let bild = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "gj")];
         let a = abgleichen(&s, &bild);
         assert!(a.neue.is_empty());
@@ -604,7 +604,7 @@ mod tests {
             o("you", 330.0, 3.0),
         ];
         let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["[zensiert] you"]);
+        assert_eq!(texte, ["[censored] you"]);
     }
 
     fn z(absender: &str, text: &str) -> Zeile {

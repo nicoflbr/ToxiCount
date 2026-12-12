@@ -25,16 +25,16 @@ pub type Geteilt = Arc<Mutex<Zustand>>;
 
 pub fn phase_text(phase: &str) -> &'static str {
     match phase {
-        "" => "Client nicht gestartet",
-        "None" => "Client offen",
+        "" => "Client not running",
+        "None" => "Client open",
         "Lobby" => "Lobby",
-        "Matchmaking" => "Suche läuft",
-        "ReadyCheck" => "Match gefunden",
+        "Matchmaking" => "In queue",
+        "ReadyCheck" => "Match found",
         "ChampSelect" => "Champ Select",
-        "GameStart" | "InProgress" | "Reconnect" => "Im Spiel",
-        "WaitingForStats" | "PreEndOfGame" => "Spielende",
-        "EndOfGame" => "Nach dem Spiel",
-        _ => "Client offen",
+        "GameStart" | "InProgress" | "Reconnect" => "In game",
+        "WaitingForStats" | "PreEndOfGame" => "Game ending",
+        "EndOfGame" => "Post game",
+        _ => "Client open",
     }
 }
 
@@ -61,7 +61,7 @@ fn abschliessen(z: &mut Zustand, war_ingame: bool) {
         }
     }
     spiel.speichern();
-    log(&format!("Spiel {} abgeschlossen: {:?}, {} Nachrichten", spiel.id, spiel.ergebnis, spiel.nachrichten.len()));
+    log(&format!("Game {} finished: {:?}, {} messages", spiel.id, spiel.ergebnis, spiel.nachrichten.len()));
     z.letztes = Some(spiel);
 }
 
@@ -78,14 +78,14 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
                 lcu = Lcu::verbinden(&ordner);
                 if let Some(l) = &lcu {
                     eigene_id = l.eigene_id().unwrap_or_default();
-                    log("Mit dem League-Client verbunden");
+                    log("Connected to the League client");
                 }
             }
         }
         let phase = lcu.as_ref().and_then(|l| l.phase());
         let Some(phase) = phase else {
             if lcu.is_some() {
-                log("Verbindung zum Client verloren");
+                log("Lost connection to the client");
             }
             lcu = None;
             let mut z = geteilt.lock().unwrap();
@@ -120,12 +120,12 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
                 ergebnis_geholt = false;
                 match offen {
                     Some(s) if phase != "ChampSelect" => {
-                        log(&format!("Offenes Spiel {} fortgesetzt", s.id));
+                        log(&format!("Resumed open game {}", s.id));
                         z.aktuell = Some(s);
                     }
                     _ => {
                         z.aktuell = Some(Spiel::neu());
-                        log("Neues Spiel begonnen");
+                        log("New game started");
                     }
                 }
             }
@@ -151,7 +151,7 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
             if n.zeit_ms < spiel.start_ms - 120_000 || spiel.hat_schluessel(&n.id) {
                 continue;
             }
-            let absender = if n.eigene { "Ich".to_string() } else { String::new() };
+            let absender = if n.eigene { "Me".to_string() } else { String::new() };
             spiel.hinzufuegen(n.id, n.zeit_ms, n.quelle, absender, n.text, n.eigene);
             geaendert = true;
         }
@@ -164,7 +164,7 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
 /// Liest im Spiel regelmäßig den Chat-Bereich per Texterkennung.
 pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
     if !cfg.ocr_aktiv {
-        geteilt.lock().unwrap().ocr_status = "OCR aus".into();
+        geteilt.lock().unwrap().ocr_status = "OCR off".into();
         return;
     }
     let leser = match ocr::Leser::neu(&cfg) {
@@ -180,7 +180,7 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
     loop {
         std::thread::sleep(Duration::from_millis(cfg.ocr_intervall_ms.max(300)));
         if !geteilt.lock().unwrap().ocr_soll {
-            geteilt.lock().unwrap().ocr_status = "OCR bereit".into();
+            geteilt.lock().unwrap().ocr_status = "OCR ready".into();
             continue;
         }
         let zeilen = match leser.lesen() {
@@ -190,15 +190,15 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
             }
             Err(e) => {
                 if !fehler_gemeldet {
-                    log(&format!("OCR-Fehler: {e}"));
+                    log(&format!("OCR error: {e}"));
                     fehler_gemeldet = true;
                 }
-                geteilt.lock().unwrap().ocr_status = format!("OCR-Fehler: {e}");
+                geteilt.lock().unwrap().ocr_status = format!("OCR error: {e}");
                 continue;
             }
         };
         let mut z = geteilt.lock().unwrap();
-        z.ocr_status = "OCR liest mit".into();
+        z.ocr_status = "OCR reading".into();
         let Some(spiel) = z.aktuell.as_mut() else { continue };
         if zeilen.is_empty() {
             continue;
@@ -241,13 +241,13 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
 /// Bewertet offene Nachrichten gebündelt per Claude CLI.
 pub fn bewertung_schleife(cfg: Config, geteilt: Geteilt) {
     let Some(cli) = claude::finden(&cfg.claude_pfad) else {
-        let t = "Claude CLI nicht gefunden (claude_pfad in config.json setzen)".to_string();
+        let t = "Claude CLI not found (set claude_pfad in config.json)".to_string();
         log(&t);
         geteilt.lock().unwrap().bewertung_status = t;
         return;
     };
     log(&format!("Claude CLI: {}", cli.display()));
-    geteilt.lock().unwrap().bewertung_status = "Bewertung bereit".into();
+    geteilt.lock().unwrap().bewertung_status = "Rating ready".into();
     let mut versuche: HashMap<(String, u64), u32> = HashMap::new();
     let mut pause_bis = Instant::now();
     let mut letzte_archivpruefung = Instant::now() - Duration::from_secs(3600);
@@ -288,20 +288,20 @@ pub fn bewertung_schleife(cfg: Config, geteilt: Geteilt) {
             continue;
         }
 
-        geteilt.lock().unwrap().bewertung_status = format!("Bewerte {} Nachrichten …", auftrag.len());
+        geteilt.lock().unwrap().bewertung_status = format!("Rating {} messages...", auftrag.len());
         let eingaben: Vec<claude::Eingabe> =
             auftrag.iter().map(|(_, _, e)| claude::Eingabe { quelle: e.quelle.clone(), text: e.text.clone() }).collect();
         let ergebnis = claude::bewerten(&cli, &cfg.claude_modell, &eingaben);
         let ergebnisse = match ergebnis {
             Ok(e) => e,
             Err(e) => {
-                log(&format!("Bewertung fehlgeschlagen: {e}"));
+                log(&format!("Rating failed: {e}"));
                 let kurz = if e.contains("authenticate") || e.contains("login") {
-                    "Claude-Token fehlt, siehe README (setup-token)".to_string()
+                    "Claude token missing, see README (setup-token)".to_string()
                 } else {
                     e
                 };
-                geteilt.lock().unwrap().bewertung_status = format!("Bewertung pausiert: {kurz}");
+                geteilt.lock().unwrap().bewertung_status = format!("Rating paused: {kurz}");
                 pause_bis = Instant::now() + Duration::from_secs(30);
                 continue;
             }
@@ -344,6 +344,6 @@ pub fn bewertung_schleife(cfg: Config, geteilt: Geteilt) {
                 anwenden(spiel, &mut versuche);
             }
         }
-        geteilt.lock().unwrap().bewertung_status = "Bewertung bereit".into();
+        geteilt.lock().unwrap().bewertung_status = "Rating ready".into();
     }
 }

@@ -1,39 +1,45 @@
-# LoL-Chat-Auswertung
+# LoL Chat Analyzer
 
-Zählt positive, negative und toxische Chat-Nachrichten in League of Legends: live als Overlay im Spiel, als Auswertung nach jedem Spiel und als Gesamtstatistik über alle Spiele.
+Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games.
 
-## Was es liest
-- **Champ Select und Post-Game-Chat** über die lokale Schnittstelle des League-Clients (nur lesend, `lockfile` im Installationsordner).
-- **In-Game-Chat** per Windows-Texterkennung (OCR) aus einem Bildschirmausschnitt. Kein Zugriff auf den Spielspeicher, daher kein Konflikt mit Vanguard. Nur im Randlos- oder Fenstermodus.
-- Private Chats mit Freunden werden nicht gelesen.
+## What it reads
+- **Champ select and post game chat** through the League client's local API (read only, `lockfile` in the install folder).
+- **In-game chat** through Windows text recognition (OCR) of a screen region. No access to game memory, so no conflict with Vanguard. Borderless or windowed mode only.
+- Private chats with friends are not read.
+- Words hidden by League's profanity filter show up as `[censored]` and are rated as toxic. Turning the filter off gives more accurate ratings.
 
-## Bewertung
-Gebündelt über die Claude Code CLI (Modell `haiku`, läuft über das Claude-Abo). Kategorien: positiv, negativ, neutral (Infos wie "drag 1 min"), dazu die Markierung toxisch.
+## Rating
+Batched through the Claude Code CLI (model `haiku`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag.
 
-Einmalig nötig, weil die CLI ohne interaktive Anmeldung laufen muss:
+One-time setup, because the CLI has to run without an interactive login:
 ```powershell
 & (Get-ChildItem "$env:APPDATA\Claude\claude-code\*\*\claude.exe" | Sort-Object LastWriteTime | Select-Object -Last 1) setup-token
 ```
-Den ausgegebenen Token als Benutzer-Umgebungsvariable `CLAUDE_CODE_OAUTH_TOKEN` setzen und das Tool neu starten. Schlägt die Bewertung fehl, bleiben die Nachrichten offen und werden später nachbewertet.
+Store the token as user environment variable `CLAUDE_CODE_OAUTH_TOKEN`:
+```powershell
+$t = Read-Host "Paste token"; [Environment]::SetEnvironmentVariable('CLAUDE_CODE_OAUTH_TOKEN', $t.Trim(), 'User')
+```
+Then restart the tool. If rating fails, messages stay pending and are rated later.
 
-## Bedienung
-- `target\release\lol-chat.exe` starten. Das Overlay sitzt oben rechts, außerhalb des Spiels verschiebbar, im Spiel klickt man durch.
-- Knopf **Statistik**: Seite `http://127.0.0.1:8770/` mit Gesamtzahlen, Verlauf, Vergleich Sieg/Niederlage, Liste aller Spiele, toxische Nachrichten je Spiel.
-- Daten und Einstellungen: `Dokumente\LoL-Chat-Auswertung` (`config.json`, `spiele\*.json`, `log.txt`).
+## Usage
+- Start `target\release\lol-chat.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
+- **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
+- Data and settings: `Documents\LoL-Chat-Auswertung` (`config.json`, `spiele\*.json`, `log.txt`).
 
-## Prüfmodi (Ergebnis in `pruefung.txt` im Datenordner)
-| Aufruf | Prüft |
+## Check modes (result in `pruefung.txt` in the data folder)
+| Command | Checks |
 |---|---|
-| `lol-chat.exe --client-test` | Verbindung zum League-Client |
-| `lol-chat.exe --claude-test` | Bewertung über die Claude CLI |
-| `lol-chat.exe --ocr-test` | Texterkennung im eingestellten Chat-Bereich, speichert `ocr_letztes.bmp` |
-| `lol-chat.exe --ocr-test-voll` | Texterkennung auf dem ganzen Bildschirm |
+| `lol-chat.exe --client-test` | Connection to the League client |
+| `lol-chat.exe --claude-test` | Rating through the Claude CLI |
+| `lol-chat.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_letztes.bmp` |
+| `lol-chat.exe --ocr-test-full` | Text recognition on the whole screen |
+| `lol-chat.exe --ocr-replay [log] [game.json]` | Replays `ocr_verlauf.txt` and shows which messages would be counted |
 
-## OCR einstellen
-`ocr_bereich` in `config.json` (Anteile der Bildschirmgröße) auf den Chat-Kasten legen. `ocr_schwelle` (0 bis 255) wandelt helle Schrift in schwarz auf weiß, 0 schaltet das ab. `ocr_debug: true` schreibt laufend das letzte Bild und den erkannten Text in den Datenordner.
+## Tuning OCR
+Set `ocr_bereich` in `config.json` (fractions of the screen size) to the chat box. `ocr_schwelle` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_verlauf.txt`) to the data folder.
 
-## Bauen
-Rust (GNU-Toolchain) plus MinGW für `dlltool`:
+## Building
+Rust (GNU toolchain) plus MinGW for `dlltool`:
 ```powershell
 cargo build --release
 cargo test

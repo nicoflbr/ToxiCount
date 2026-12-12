@@ -27,7 +27,7 @@ fn main() -> eframe::Result<()> {
         pruefmodus(&modus, &cfg);
         return Ok(());
     }
-    config::log("Gestartet");
+    config::log("Started");
 
     let geteilt: Geteilt = Arc::new(Mutex::new(Zustand::default()));
     {
@@ -45,7 +45,7 @@ fn main() -> eframe::Result<()> {
     let x = if cfg.overlay_x < 0.0 { sw + cfg.overlay_x } else { cfg.overlay_x };
     let optionen = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("LoL-Chat-Auswertung")
+            .with_title("LoL Chat Analyzer")
             .with_inner_size([300.0, 120.0])
             .with_position([x, cfg.overlay_y])
             .with_decorations(false)
@@ -56,7 +56,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "LoL-Chat-Auswertung",
+        "LoL Chat Analyzer",
         optionen,
         Box::new(move |_cc| Ok(Box::new(Overlay { geteilt, port: cfg.port, durchklickbar: false }))),
     )
@@ -68,8 +68,8 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
     let mut aus = String::new();
     match modus {
         // Liest den eingestellten Chat-Bereich (oder mit --ocr-test-voll den ganzen Bildschirm).
-        "--ocr-test" | "--ocr-test-voll" => {
-            let bereich = if modus == "--ocr-test-voll" {
+        "--ocr-test" | "--ocr-test-full" => {
+            let bereich = if modus == "--ocr-test-full" {
                 config::Bereich { x: 0.0, y: 0.0, breite: 1.0, hoehe: 1.0 }
             } else {
                 cfg.ocr_bereich.clone()
@@ -77,25 +77,25 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
             match ocr::Leser::neu(cfg) {
                 Ok(l) => match l.mit_debug().lesen_roh(&bereich) {
                     Ok(zeilen) => {
-                        aus += &format!("{} Zeilen erkannt (Bild: ocr_letztes.bmp)\n", zeilen.len());
+                        aus += &format!("{} lines recognized (image: ocr_letztes.bmp)\n", zeilen.len());
                         for z in &zeilen {
                             aus += &format!("{:>5.0} {:>5.0} {:>3.0}  {}\n", z.x, z.y, z.h, z.text);
                         }
-                        aus += "\nErkannte Chat-Nachrichten:\n";
+                        aus += "\nRecognized chat messages:\n";
                         for c in ocr::zeilen_lesen(&zeilen) {
                             aus += &format!("  [{}] {} : {}\n", c.zeitstempel, c.absender, c.text);
                         }
                     }
-                    Err(e) => aus += &format!("Fehler: {e}\n"),
+                    Err(e) => aus += &format!("Error: {e}\n"),
                 },
-                Err(e) => aus += &format!("Fehler: {e}\n"),
+                Err(e) => aus += &format!("Error: {e}\n"),
             }
         }
         // Spielt ocr_verlauf.txt durch die Erkennung und zeigt, welche Nachrichten gezählt würden.
-        "--ocr-wiedergabe" => {
+        "--ocr-replay" => {
             let pfad = std::env::args().nth(2).map(std::path::PathBuf::from).unwrap_or_else(|| config::datenordner().join("ocr_verlauf.txt"));
             match std::fs::read_to_string(&pfad) {
-                Err(e) => aus += &format!("Fehler beim Lesen von {}: {e}\n", pfad.display()),
+                Err(e) => aus += &format!("Cannot read {}: {e}\n", pfad.display()),
                 Ok(inhalt) => {
                     // Optional: Startstand aus einer Spieldatei (dritter Parameter).
                     let mut gespeichert: Vec<ocr::Zeile> = std::env::args()
@@ -122,17 +122,17 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                         }
                         let abgleich = ocr::abgleichen(&gespeichert, &bild);
                         for (gi, text) in abgleich.besser {
-                            aus += &format!("{zeit}  nachgebessert: {} -> {text}\n", gespeichert[gi].text);
+                            aus += &format!("{zeit}  improved: {} -> {text}\n", gespeichert[gi].text);
                             gespeichert[gi].text = text;
                         }
                         let neue = ocr::bestaetigte(&kandidaten_vorher, &abgleich.neue);
                         kandidaten_vorher = abgleich.neue;
                         for n in neue {
-                            aus += &format!("{zeit}  neu: {} : {}\n", n.absender, n.text);
+                            aus += &format!("{zeit}  new: {} : {}\n", n.absender, n.text);
                             gespeichert.push(n);
                         }
                     }
-                    aus += &format!("\n{} Nachrichten gezählt (davon {} aus dem Startstand):\n", gespeichert.len(), start);
+                    aus += &format!("\n{} messages counted ({} from the starting state):\n", gespeichert.len(), start);
                     for n in &gespeichert[start..] {
                         aus += &format!("  {}\n", n.text);
                     }
@@ -141,11 +141,11 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
         }
         // Bewertet Beispielnachrichten über die Claude CLI.
         "--claude-test" => {
-            let beispiele = ["gg wp, gut gespielt", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [zensiert] yourself"];
+            let beispiele = ["gg wp, gut gespielt", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [censored] yourself"];
             let eingaben: Vec<claude::Eingabe> =
                 beispiele.iter().map(|t| claude::Eingabe { quelle: "ingame".into(), text: t.to_string() }).collect();
             match claude::finden(&cfg.claude_pfad) {
-                None => aus += "Claude CLI nicht gefunden\n",
+                None => aus += "Claude CLI not found\n",
                 Some(cli) => {
                     aus += &format!("CLI: {}\n", cli.display());
                     let start = std::time::Instant::now();
@@ -155,29 +155,29 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                                 aus += &format!("{t:35} => {e:?}\n");
                             }
                         }
-                        Err(e) => aus += &format!("Fehler: {e}\n"),
+                        Err(e) => aus += &format!("Error: {e}\n"),
                     }
-                    aus += &format!("Dauer: {:.1} s\n", start.elapsed().as_secs_f32());
+                    aus += &format!("Duration: {:.1} s\n", start.elapsed().as_secs_f32());
                 }
             }
         }
         // Prüft die Verbindung zum League-Client.
         "--client-test" => match lcu::league_ordner(&cfg.league_ordner) {
-            None => aus += "League-Ordner nicht gefunden\n",
+            None => aus += "League folder not found\n",
             Some(o) => {
-                aus += &format!("League-Ordner: {}\n", o.display());
+                aus += &format!("League folder: {}\n", o.display());
                 match lcu::Lcu::verbinden(&o) {
-                    None => aus += "Client läuft nicht (keine lockfile)\n",
+                    None => aus += "Client not running (no lockfile)\n",
                     Some(l) => {
                         aus += &format!("Phase: {:?}\n", l.phase());
-                        aus += &format!("Eigene Chat-ID: {:?}\n", l.eigene_id());
+                        aus += &format!("Own chat ID: {:?}\n", l.eigene_id());
                         let n = l.spiel_nachrichten(&l.eigene_id().unwrap_or_default());
-                        aus += &format!("{} Nachrichten in Champ-Select/Post-Game-Chats\n", n.len());
+                        aus += &format!("{} messages in champ select / post game chats\n", n.len());
                     }
                 }
             }
         },
-        _ => aus += "Unbekannter Modus. Möglich: --ocr-test, --ocr-test-voll, --claude-test, --client-test\n",
+        _ => aus += "Unknown mode. Available: --ocr-test, --ocr-test-full, --ocr-replay, --claude-test, --client-test\n",
     }
     print!("{aus}");
     let _ = std::fs::write(config::datenordner().join("pruefung.txt"), aus);
@@ -240,7 +240,7 @@ impl eframe::App for Overlay {
             let antwort = rahmen.show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("LoL-Chat").strong().color(GOLD));
+                    ui.label(egui::RichText::new("LoL Chat").strong().color(GOLD));
                     let farbe = if verbunden { GRUEN } else { GRAU };
                     ui.label(egui::RichText::new("●").color(farbe));
                     ui.label(egui::RichText::new(engine::phase_text(&phase)).color(GRAU).small());
@@ -250,26 +250,26 @@ impl eframe::App for Overlay {
                     zaehler_zeile(ui, z.positiv, z.negativ, z.toxisch, z.offen);
                     if let Some(t) = toxisch {
                         let kurz: String = t.chars().take(42).collect();
-                        ui.label(egui::RichText::new(format!("Toxisch: {kurz}")).color(LILA).small());
+                        ui.label(egui::RichText::new(format!("Toxic: {kurz}")).color(LILA).small());
                     }
                 } else if let Some((z, ergebnis)) = &letztes {
                     let e = match ergebnis.as_deref() {
-                        Some("sieg") => "Letztes Spiel: Sieg",
-                        Some("niederlage") => "Letztes Spiel: Niederlage",
-                        Some("abgebrochen") => "Letztes Spiel: abgebrochen",
-                        _ => "Letztes Spiel",
+                        Some("sieg") => "Last game: win",
+                        Some("niederlage") => "Last game: loss",
+                        Some("abgebrochen") => "Last game: cancelled",
+                        _ => "Last game",
                     };
                     ui.label(egui::RichText::new(e).color(GRAU).small());
                     zaehler_zeile(ui, z.positiv, z.negativ, z.toxisch, z.offen);
                 } else {
-                    ui.label(egui::RichText::new("Wartet auf das nächste Spiel").color(GRAU).small());
+                    ui.label(egui::RichText::new("Waiting for the next game").color(GRAU).small());
                 }
 
-                let hinweis = if bew_status.contains("pausiert") || bew_status.contains("nicht gefunden") {
+                let hinweis = if bew_status.contains("paused") || bew_status.contains("not found") {
                     Some((bew_status.as_str(), ROT))
-                } else if ocr_status.contains("Fehler") || ocr_status.contains("nicht verfügbar") {
+                } else if ocr_status.contains("error") || ocr_status.contains("not available") {
                     Some((ocr_status.as_str(), ROT))
-                } else if bew_status.starts_with("Bewerte") {
+                } else if bew_status.starts_with("Rating ") {
                     Some((bew_status.as_str(), GRAU))
                 } else {
                     None
@@ -281,10 +281,10 @@ impl eframe::App for Overlay {
 
                 if !im_spiel {
                     ui.horizontal(|ui| {
-                        if ui.small_button("Statistik").clicked() {
+                        if ui.small_button("Statistics").clicked() {
                             server::oeffnen(self.port);
                         }
-                        if ui.small_button("Beenden").clicked() {
+                        if ui.small_button("Quit").clicked() {
                             if let Some(s) = &self.geteilt.lock().unwrap().aktuell {
                                 s.speichern();
                             }
@@ -311,7 +311,7 @@ fn zaehler_zeile(ui: &mut egui::Ui, pos: u32, neg: u32, tox: u32, offen: u32) {
         ui.label(egui::RichText::new(format!("-{neg}")).color(ROT).size(20.0).strong());
         ui.label(egui::RichText::new(format!("Tox {tox}")).color(LILA).size(20.0).strong());
         if offen > 0 {
-            ui.label(egui::RichText::new(format!("{offen} offen")).color(GRAU).small());
+            ui.label(egui::RichText::new(format!("{offen} pending")).color(GRAU).small());
         }
     });
 }

@@ -58,7 +58,7 @@ Fuer jede Nachricht:\n\
 - s = \"neg\": Flame, Vorwuerfe, Spott, Sarkasmus, Druck zum Aufgeben (ff, ff15), Fragezeichen-Spam, \"gg ez\", Jammern ueber Mitspieler.\n\
 - s = \"neu\": reine Information oder Absprache (\"drag 1 min\", \"mid mia\", \"ok\", Pick-Absprachen, Timer).\n\
 - t = true nur bei toxischem Verhalten: Beleidigung, Rassismus, Sexismus, Drohung, Wunsch zu Schaden, gezieltes Niedermachen einer Person. Sonst false.\n\
-- [zensiert] steht fuer ein Schimpfwort, das der Filter des Spiels ausgeblendet hat. Nachrichten wie \"go [zensiert] yourself\", \"[zensiert] you\", \"[zensiert] yourself\" sind Beleidigungen: s = \"neg\", t = true. Zeichensalat mitten im Satz kann ebenfalls ein gefiltertes Schimpfwort sein.\n\
+- [censored] steht fuer ein Schimpfwort, das der Filter des Spiels ausgeblendet hat. Nachrichten wie \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" sind Beleidigungen: s = \"neg\", t = true. Zeichensalat mitten im Satz kann ebenfalls ein gefiltertes Schimpfwort sein.\n\
 Antworte ausschliesslich mit einem JSON-Array, ein Eintrag pro Nachricht, ohne weiteren Text:\n\
 [{\"i\":0,\"s\":\"neu\",\"t\":false}]\n\nNachrichten:\n",
     );
@@ -71,12 +71,12 @@ Antworte ausschliesslich mit einem JSON-Array, ein Eintrag pro Nachricht, ohne w
 
 /// Liest die Antwort der CLI. Fehlende Einträge bleiben `None`.
 pub fn antwort_lesen(text: &str, anzahl: usize) -> Result<Vec<Option<Ergebnis>>, String> {
-    let start = text.find('[').ok_or("keine JSON-Liste in der Antwort")?;
-    let ende = text.rfind(']').ok_or("keine JSON-Liste in der Antwort")?;
+    let start = text.find('[').ok_or("no JSON list in the response")?;
+    let ende = text.rfind(']').ok_or("no JSON list in the response")?;
     let liste: serde_json::Value =
-        serde_json::from_str(&text[start..=ende]).map_err(|e| format!("JSON-Fehler: {e}"))?;
+        serde_json::from_str(&text[start..=ende]).map_err(|e| format!("JSON error: {e}"))?;
     let mut aus = vec![None; anzahl];
-    for e in liste.as_array().ok_or("keine Liste")? {
+    for e in liste.as_array().ok_or("not a list")? {
         let Some(i) = e.get("i").and_then(|x| x.as_u64()).map(|x| x as usize) else { continue };
         if i >= anzahl {
             continue;
@@ -114,15 +114,15 @@ pub fn bewerten(cli: &PathBuf, modell: &str, nachrichten: &[Eingabe]) -> Result<
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let mut kind = cmd.spawn().map_err(|e| format!("CLI nicht startbar: {e}"))?;
+    let mut kind = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {
-        let mut stdin = kind.stdin.take().ok_or("kein stdin")?;
+        let mut stdin = kind.stdin.take().ok_or("no stdin")?;
         stdin
             .write_all(prompt(nachrichten).as_bytes())
-            .map_err(|e| format!("Schreiben an CLI: {e}"))?;
+            .map_err(|e| format!("writing to CLI: {e}"))?;
     }
-    let mut stdout = kind.stdout.take().ok_or("kein stdout")?;
-    let mut stderr = kind.stderr.take().ok_or("kein stderr")?;
+    let mut stdout = kind.stdout.take().ok_or("no stdout")?;
+    let mut stderr = kind.stderr.take().ok_or("no stderr")?;
     let leser_out = std::thread::spawn(move || {
         let mut s = String::new();
         let _ = stdout.read_to_string(&mut s);
@@ -140,7 +140,7 @@ pub fn bewerten(cli: &PathBuf, modell: &str, nachrichten: &[Eingabe]) -> Result<
         }
         if start.elapsed() > Duration::from_secs(120) {
             let _ = kind.kill();
-            return Err("CLI hat nach 120 s nicht geantwortet".into());
+            return Err("CLI did not answer within 120 s".into());
         }
         std::thread::sleep(Duration::from_millis(100));
     };
@@ -149,7 +149,7 @@ pub fn bewerten(cli: &PathBuf, modell: &str, nachrichten: &[Eingabe]) -> Result<
     if !status.success() {
         let grund = if out.trim().is_empty() { err.trim() } else { out.trim() };
         let grund: String = grund.chars().take(300).collect();
-        return Err(format!("CLI-Fehler: {grund}"));
+        return Err(format!("CLI error: {grund}"));
     }
     antwort_lesen(&out, nachrichten.len())
 }
