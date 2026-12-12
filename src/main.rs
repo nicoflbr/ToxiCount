@@ -1,13 +1,14 @@
-//! ToxiCount: counts positive, negative and toxic chat messages in League of Legends.
+//! ToxiCount: counts positive, negative and toxic chat messages in online games
+//! (League of Legends first; more games through adapters, see `adapters`).
 //! Live overlay, a summary after every game, overall statistics.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod adapters;
 mod badges;
 mod claude;
 mod config;
 mod engine;
 mod image;
-mod lcu;
 mod ocr;
 mod phone;
 mod server;
@@ -83,11 +84,13 @@ fn check_mode(mode: &str, cfg: &config::Config) {
     match mode {
         // Reads the configured chat region (or the whole screen with --ocr-test-full).
         "--ocr-test" | "--ocr-test-full" => {
+            let adapter = check_adapter(cfg);
             let region = if mode == "--ocr-test-full" {
                 config::Region { x: 0.0, y: 0.0, width: 1.0, height: 1.0 }
             } else {
-                cfg.ocr_region.clone()
+                adapters::chat_region(cfg, adapter.as_ref())
             };
+            out += &format!("Game: {}\n", adapter.name());
             match ocr::Reader::new(cfg) {
                 Ok(r) => match r.with_debug().read_raw(&region) {
                     Ok(lines) => {
@@ -96,7 +99,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                             out += &format!("{:>5.0} {:>5.0} {:>3.0}  {}\n", l.x, l.y, l.h, l.text);
                         }
                         out += "\nRecognized chat messages:\n";
-                        for c in ocr::parse_lines(&lines) {
+                        for c in adapter.parse_chat(&lines) {
                             out += &format!("  [{}] {} : {}\n", c.timestamp, c.sender, c.text);
                         }
                     }
@@ -133,7 +136,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                         let mut lines = block.lines();
                         let time = lines.next().unwrap_or("").trim().to_string();
                         let raw: Vec<ocr::OcrLine> = lines.filter_map(ocr::history_line).collect();
-                        let image = ocr::parse_lines(&raw);
+                        let image = check_adapter(cfg).parse_chat(&raw);
                         if image.is_empty() {
                             continue;
                         }
@@ -201,7 +204,9 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 Some(cli) => {
                     out += &format!("CLI: {}\n", cli.display());
                     let start = std::time::Instant::now();
-                    match claude::rate(&cli, &cfg.claude_model, &[], &inputs) {
+                    let a = check_adapter(cfg);
+                    let info = claude::GameInfo { name: a.name(), hints: a.rating_hints() };
+                    match claude::rate(&cli, &cfg.claude_model, &info, &[], &inputs) {
                         Ok(verdicts) => {
                             for (t, v) in samples.iter().zip(verdicts) {
                                 out += &format!("{t:35} => {v:?}\n");
@@ -226,11 +231,13 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             match std::fs::read_to_string(&from).ok().and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok()) {
                 None => out += "Usage: --prompt-dump <eval.json> <prompts.json>\n",
                 Some(cases) => {
+                    let a = check_adapter(cfg);
+                    let info = claude::GameInfo { name: a.name(), hints: a.rating_hints() };
                     let prompts: Vec<String> = cases
                         .iter()
                         .map(|c| {
                             let context: Vec<claude::Input> = c["context"].as_array().map(|a| a.iter().map(input).collect()).unwrap_or_default();
-                            claude::prompt(&context, &[input(&c["message"])])
+                            claude::prompt(&info, &context, &[input(&c["message"])])
                         })
                         .collect();
                     let _ = std::fs::write(&to, serde_json::to_string(&prompts).unwrap_or_default());
@@ -239,15 +246,16 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             }
         }
         // Checks the connection to the League client.
-        "--client-test" => match lcu::league_folder(&cfg.league_folder) {
+        "--client-test" => match adapters::league::lcu::league_folder(&cfg.league_folder) {
             None => out += "League folder not found\n",
             Some(f) => {
                 out += &format!("League folder: {}\n", f.display());
-                match lcu::Lcu::connect(&f) {
+                match adapters::league::lcu::Lcu::connect(&f) {
                     None => out += "Client not running (no lockfile)\n",
                     Some(l) => {
                         out += &format!("Phase: {:?}\n", l.phase());
                         out += &format!("Own chat ID: {:?}\n", l.own_id());
+                        out += &format!("Own name: {:?}\n", l.own_name());
                         let n = l.game_messages(&l.own_id().unwrap_or_default());
                         out += &format!("{} messages in champ select / post game chats\n", n.len());
                     }
@@ -290,10 +298,11 @@ impl eframe::App for Overlay {
         let ctx = ui.ctx().clone();
         ctx.request_repaint_after(Duration::from_millis(500));
 
-        let (phase, connected, ocr_status, rating_status, current, last, badge) = {
+        let (phase, in_game, connected, ocr_status, rating_status, current, last, badge) = {
             let s = self.shared.lock().unwrap();
             (
                 s.phase.clone(),
+                s.in_game,
                 s.client_connected,
                 s.ocr_status.clone(),
                 s.rating_status.clone(),
@@ -302,7 +311,6 @@ impl eframe::App for Overlay {
                 s.badge_notice.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(15)).map(|(b, _)| b.clone()),
             )
         };
-        let in_game = matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect");
         if in_game != self.click_through {
             self.click_through = in_game;
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(in_game));
@@ -319,7 +327,8 @@ impl eframe::App for Overlay {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("ToxiCount").strong().color(GOLD));
                 ui.label(egui::RichText::new("●").color(if connected { GREEN } else { GREY }));
-                ui.label(egui::RichText::new(engine::phase_text(&phase)).color(GREY).small());
+                let phase = if phase.is_empty() { "Game not running" } else { phase.as_str() };
+                ui.label(egui::RichText::new(phase).color(GREY).small());
             });
 
             if let Some((c, toxic)) = &current {
@@ -399,7 +408,7 @@ fn counts_row(ui: &mut egui::Ui, c: &store::Counts) {
 }
 
 /// Watcher for the autostart: runs invisibly from login and starts ToxiCount as soon as
-/// the League client is running and ToxiCount is not running yet.
+/// a supported game (client) is running and ToxiCount is not running yet.
 fn watcher(cfg: &config::Config) {
     // Only one watcher at a time: the second one does not get the port and quits.
     let Ok(_lock) = std::net::TcpListener::bind(("127.0.0.1", cfg.port + 1)) else { return };
@@ -408,15 +417,23 @@ fn watcher(cfg: &config::Config) {
     let address = std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port));
     loop {
         std::thread::sleep(Duration::from_secs(5));
-        if !lcu::client_running(&cfg.league_folder) {
-            continue;
-        }
+        let Some(game) = adapters::candidates(cfg).into_iter().find(|a| a.is_running(cfg)) else { continue };
         if std::net::TcpStream::connect_timeout(&address, Duration::from_millis(500)).is_ok() {
             continue;
         }
-        config::log("League client detected, starting ToxiCount");
+        config::log(&format!("{} detected, starting ToxiCount", game.name()));
         let _ = std::process::Command::new(&exe).env("TOXICOUNT_AUTO", "1").spawn();
         std::thread::sleep(Duration::from_secs(30));
+    }
+}
+
+/// Adapter for the check modes: the running game, else the configured one, else League.
+fn check_adapter(cfg: &config::Config) -> Box<dyn adapters::GameAdapter> {
+    let mut all = adapters::candidates(cfg);
+    match all.iter().position(|a| a.is_running(cfg)) {
+        Some(i) => all.swap_remove(i),
+        None if !all.is_empty() => all.swap_remove(0),
+        None => Box::new(adapters::league::League::default()),
     }
 }
 

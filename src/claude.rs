@@ -69,24 +69,32 @@ pub fn find(configured: &str) -> Option<PathBuf> {
     candidates.pop().map(|(_, p)| p)
 }
 
+/// The game the messages come from, for the prompt.
+pub struct GameInfo<'a> {
+    pub name: &'a str,
+    /// Extra rules from the game adapter, "- ..." lines.
+    pub hints: &'a str,
+}
+
 /// `context`: the messages just before, only to understand tone and sarcasm, not rated.
-pub fn prompt(context: &[Input], messages: &[Input]) -> String {
-    let mut p = String::from(
-        "You rate chat messages from League of Legends. The texts may be in any language and may contain \
+pub fn prompt(game: &GameInfo, context: &[Input], messages: &[Input]) -> String {
+    let mut p = format!(
+        "You rate chat messages from the video game {}. The texts may be in any language and may contain \
 gaming slang or text recognition errors.\n\
 For each message:\n\
 - s = \"pos\": friendly, praising, encouraging, a sincere gg/wp, an apology.\n\
 - s = \"neg\": flaming, blaming, mocking, obvious sarcasm, pressure to surrender (ff, ff15), question mark spam, \"gg ez\", complaining about teammates, blaming a lane or player (\"top diff\", \"bot gap\", \"report mid\"), fake praise that brags or mocks (\"wp, i still have 40 cs more than you\").\n\
-- Each line shows channel, sender (player name and champion) and text. Use the earlier messages and who talks to whom to understand the tone.\n\
+- Each line shows channel, sender (player name and character) and text. Use the earlier messages and who talks to whom to understand the tone.\n\
 - Only assume sarcasm when it is clearly recognizable: the previous messages show frustration or an argument, or there are clear signs like \"/s\", \"wow great job...\" after blaming someone, exaggerated praise with a mocking emote. Without such signs take messages literally: \"well that went really good\" is positive.\n\
 - Gaming compliments are positive even if they sound like an accusation: \"are you smurfing\", \"smurf?\", \"how are you so good\", \"stop smurfing pls\", \"youre cracked\", \"insane\". Only negative if clearly meant as a put-down (\"smurf kid ruining games\").\n\
 - s = \"neu\": plain information or coordination (\"drag 1 min\", \"mid mia\", \"ok\", pick coordination, timers), laughing or filler (\"xd\", \"lol\", \"mhm\"), typos and fragments without clear meaning (\"F R\", \"cy\").\n\
-- s = \"ping\": automated alt-click pings, not typed by a person: a champion name followed by an item, ability or summoner spell (\"Vayne Sheen\", \"Ambessa Eclipse\", \"Sona Flash\", \"Vayne R\"), item or status texts (\"Essence Reaver\", \"- Ready\", \"Mana 12%\", \"1329 Gold\", \"Warwick - Alive\"). Leftover garbage from the game UI after a ping does not change this.\n\
-- t = true only for toxic behavior aimed at a person: insults, racism, sexism, threats, wishing harm, deliberately tearing a person down. Otherwise false. Most negative messages are not toxic: blaming, sarcasm, ff, \"report x\" and complaints are s = \"neg\", t = false. Swearing about the game, the situation or oneself is not toxic. A rough nickname for an enemy champion in banter (\"the fat one\") is not toxic. When unsure, t = false.\n\
+{}- t = true only for toxic behavior aimed at a person: insults, racism, sexism, threats, wishing harm, deliberately tearing a person down. Otherwise false. Most negative messages are not toxic: blaming, sarcasm, ff, \"report x\" and complaints are s = \"neg\", t = false. Swearing about the game, the situation or oneself is not toxic. A rough nickname for an enemy character in banter (\"the fat one\") is not toxic. When unsure, t = false.\n\
 - [censored] stands for a swear word hidden by the game's filter. Messages like \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" are insults: s = \"neg\", t = true. Garbled characters in the middle of a sentence can also be a filtered swear word. But [censored] can also be a text recognition artifact (a gap in the line): if the words around it do not form an insult, ignore [censored] and rate the rest, e.g. \"Vayne [censored] r razor\" is a ping, \"mb sry [censored] ProVenT\" is an apology, \"[censored] n go with me\" is coordination. A [censored] next to garbled or meaningless words is an artifact, not toxic.\n\
 - e: only if t = true and the message is not in English: a short English translation of its meaning, without explanation. English messages containing [censored] count as English: no e. Otherwise omit e.\n\
 Reply only with a JSON array, one entry per message, without any other text:\n\
-[{\"i\":0,\"s\":\"neu\",\"t\":false},{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}]\n",
+[{{\"i\":0,\"s\":\"neu\",\"t\":false}},{{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}}]\n",
+        game.name.replace(['\n', '\r'], " "),
+        game.hints,
     );
     if !context.is_empty() {
         p.push_str("\nEarlier messages (context only, do not rate them):\n");
@@ -166,7 +174,7 @@ fn oauth_token() -> Option<String> {
 }
 
 /// Calls the CLI. Usually takes a few seconds.
-pub fn rate(cli: &PathBuf, model: &str, context: &[Input], messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
+pub fn rate(cli: &PathBuf, model: &str, game: &GameInfo, context: &[Input], messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
     if messages.is_empty() {
         return Ok(Vec::new());
     }
@@ -202,7 +210,7 @@ pub fn rate(cli: &PathBuf, model: &str, context: &[Input], messages: &[Input]) -
     let mut child = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
-        stdin.write_all(prompt(context, messages).as_bytes()).map_err(|e| format!("writing to CLI: {e}"))?;
+        stdin.write_all(prompt(game, context, messages).as_bytes()).map_err(|e| format!("writing to CLI: {e}"))?;
     }
     let mut stdout = child.stdout.take().ok_or("no stdout")?;
     let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -253,7 +261,9 @@ mod tests {
     fn prompt_lines() {
         let c = [Input { source: "ingame".into(), sender: "Stizza90 (Vayne)".into(), text: "mid top huge gap".into(), own: false }];
         let m = [Input { source: "ingame".into(), sender: "Shaclowns (Shaco)".into(), text: "gg".into(), own: true }];
-        let p = prompt(&c, &m);
+        let p = prompt(&GameInfo { name: "League of Legends", hints: "- HINT\n" }, &c, &m);
+        assert!(p.starts_with("You rate chat messages from the video game League of Legends."));
+        assert!(p.contains("- HINT\n- t = true only"));
         assert!(p.contains("- [ingame] Stizza90 (Vayne): mid top huge gap\n"));
         assert!(p.ends_with("0 [ingame] Shaclowns (Shaco) [me]: gg\n"));
     }

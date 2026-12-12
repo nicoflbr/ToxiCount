@@ -1,8 +1,8 @@
 //! Control flow: game phases from the client, collecting messages, OCR, rating.
 
+use crate::adapters::{self, GameAdapter, Phase};
 use crate::claude;
 use crate::config::{log, Config};
-use crate::lcu::{self, Lcu};
 use crate::ocr;
 use crate::store::{self, Game, Rating};
 use std::collections::HashMap;
@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 pub struct State {
     pub client_connected: bool,
-    /// Raw phase from the client, e.g. "InProgress".
+    /// Phase text from the game adapter for the overlay, e.g. "Champ Select".
     pub phase: String,
-    pub ocr_wanted: bool,
+    /// A match is running: OCR reads the chat, the overlay lets clicks through.
+    pub in_game: bool,
     pub ocr_status: String,
     pub rating_status: String,
     pub current: Option<Game>,
@@ -23,7 +24,7 @@ pub struct State {
     pub badge_notice: Option<(String, Instant)>,
     /// Set by a statistics reset, so the badge loop starts counting from zero again.
     pub badges_reset: bool,
-    /// Own Riot ID name from the client, to recognize own messages in the OCR chat.
+    /// Own player name from the game adapter, to recognize own messages in the OCR chat.
     pub own_name: String,
 }
 
@@ -89,32 +90,6 @@ pub fn badge_loop(port: u16, shared: Shared) {
     }
 }
 
-pub fn phase_text(phase: &str) -> &'static str {
-    match phase {
-        "" => "Client not running",
-        "None" => "Client open",
-        "Lobby" => "Lobby",
-        "Matchmaking" => "In queue",
-        "ReadyCheck" => "Match found",
-        "ChampSelect" => "Champ Select",
-        "GameStart" | "InProgress" | "Reconnect" => "In game",
-        "WaitingForStats" | "PreEndOfGame" => "Game ending",
-        "EndOfGame" => "Post game",
-        _ => "Client open",
-    }
-}
-
-fn is_ingame(phase: &str) -> bool {
-    matches!(phase, "GameStart" | "InProgress" | "Reconnect")
-}
-
-fn belongs_to_game(phase: &str) -> bool {
-    matches!(
-        phase,
-        "ChampSelect" | "GameStart" | "InProgress" | "Reconnect" | "WaitingForStats" | "PreEndOfGame" | "EndOfGame"
-    )
-}
-
 /// Finishes the running game and keeps it as "last".
 /// Returns the game id if a real game (with an in-game phase) ended.
 fn finish(s: &mut State, was_ingame: bool) -> Option<String> {
@@ -173,96 +148,88 @@ fn close_stale_games() {
     }
 }
 
-/// Main loop for the client: phases and client chat. Runs in its own thread.
+/// Main loop for the game client: finds the running game through the adapters, follows
+/// its phases and collects chat messages from its API. Runs in its own thread.
 pub fn client_loop(cfg: Config, shared: Shared) {
     close_stale_games();
-    let mut last_phase = String::new();
-    let mut lcu: Option<Lcu> = None;
-    let mut own_id = String::new();
+    let mut adapter: Option<Box<dyn GameAdapter>> = None;
+    let mut last_phase = Phase::Idle;
     let mut was_ingame = false;
     let mut result_fetched = false;
-    // Started by autostart: quit when the League client has been closed for a while.
+    // Started by autostart: quit when the game client has been closed for a while.
     let auto = std::env::var("TOXICOUNT_AUTO").is_ok();
     let mut disconnected_since: Option<Instant> = None;
     loop {
         std::thread::sleep(Duration::from_millis(1500));
-        if lcu.is_none() {
-            if let Some(folder) = lcu::league_folder(&cfg.league_folder) {
-                lcu = Lcu::connect(&folder);
-                if let Some(l) = &lcu {
-                    own_id = l.own_id().unwrap_or_default();
-                    log("Connected to the League client");
-                }
+        // Keep the adapter of a running game; otherwise look for one whose game runs.
+        if adapter.is_none() {
+            adapter = adapters::candidates(&cfg).into_iter().find(|a| a.is_running(&cfg));
+            if let Some(a) = &adapter {
+                log(&format!("Game detected: {}", a.name()));
             }
         }
-        let phase = lcu.as_ref().and_then(|l| l.phase());
-        let Some(phase) = phase else {
-            if lcu.is_some() {
-                log("Lost connection to the client");
-            }
-            lcu = None;
+        let status = adapter.as_mut().and_then(|a| a.poll(&cfg, !result_fetched));
+        let Some(status) = status else {
+            adapter = None;
             let since = *disconnected_since.get_or_insert_with(Instant::now);
             let mut s = shared.lock().unwrap();
             // Client closed after the game (or gone for long): finish the game anyway.
-            let after_game = matches!(last_phase.as_str(), "WaitingForStats" | "PreEndOfGame" | "EndOfGame");
-            if s.current.is_some() && (after_game || since.elapsed() > Duration::from_secs(600)) {
+            if s.current.is_some() && (last_phase == Phase::PostGame || since.elapsed() > Duration::from_secs(600)) {
                 if let Some(id) = finish(&mut s, was_ingame) {
                     images_after_game(cfg.port, shared.clone(), id);
                 }
-                last_phase.clear();
+                last_phase = Phase::Idle;
             }
             if auto && s.current.is_none() && since.elapsed() > Duration::from_secs(180) {
-                log("League client closed, quitting (autostart)");
+                log("Game client closed, quitting (autostart)");
                 std::process::exit(0);
             }
             s.client_connected = false;
-            s.ocr_wanted = false;
+            s.in_game = false;
             s.phase.clear();
             continue;
         };
-        let l = lcu.as_ref().unwrap();
+        let game_id = adapter.as_ref().map(|a| a.id()).unwrap_or("lol");
         disconnected_since = None;
-        if shared.lock().unwrap().own_name.is_empty() {
-            if let Some(name) = l.own_name() {
-                log(&format!("Own name: {name}"));
-                shared.lock().unwrap().own_name = name;
-            }
-        }
-        last_phase = phase.clone();
-
-        // Fetch the result outside the lock (network).
-        let result = if phase == "EndOfGame" && !result_fetched { l.result() } else { None };
-        let messages = if belongs_to_game(&phase) { l.game_messages(&own_id) } else { Vec::new() };
+        let phase = status.phase;
+        last_phase = phase;
 
         let mut s = shared.lock().unwrap();
         s.client_connected = true;
-        s.phase = phase.clone();
+        s.phase = status.label.clone();
+        if let Some(name) = status.own_name.filter(|n| *n != s.own_name) {
+            log(&format!("Own name: {name}"));
+            s.own_name = name;
+        }
 
-        // New champ select after a finished game: finish the old one.
-        if phase == "ChampSelect" && s.current.as_ref().map(|g| g.result.is_some()).unwrap_or(false) {
+        // New match after a finished game: finish the old one.
+        if phase == Phase::PreGame && s.current.as_ref().map(|g| g.result.is_some()).unwrap_or(false) {
             if let Some(id) = finish(&mut s, true) {
                 images_after_game(cfg.port, shared.clone(), id);
             }
         }
-        if belongs_to_game(&phase) {
+        if phase != Phase::Idle {
             if s.current.is_none() {
                 // Tool restarted during a game: continue an open game with recent activity.
                 let now = chrono::Local::now().timestamp_millis();
-                let open = store::all_games().into_iter().rev().find(|g| g.end_ms.is_none() && g.last_activity() > now - STALE_MS);
-                was_ingame = open.is_some() && phase != "ChampSelect";
+                let open = store::all_games()
+                    .into_iter()
+                    .rev()
+                    .find(|g| g.end_ms.is_none() && g.game == game_id && g.last_activity() > now - STALE_MS);
+                was_ingame = open.is_some() && phase != Phase::PreGame;
                 result_fetched = false;
                 match open {
-                    Some(g) if phase != "ChampSelect" => {
+                    Some(g) if phase != Phase::PreGame => {
                         log(&format!("Resumed open game {}", g.id));
                         s.current = Some(g);
                     }
                     _ => {
-                        s.current = Some(Game::new());
+                        s.current = Some(Game::new(game_id));
                         log("New game started");
                     }
                 }
             }
-            if is_ingame(&phase) {
+            if phase == Phase::InGame {
                 was_ingame = true;
             }
         } else if s.current.is_some() {
@@ -270,18 +237,18 @@ pub fn client_loop(cfg: Config, shared: Shared) {
                 images_after_game(cfg.port, shared.clone(), id);
             }
         }
-        s.ocr_wanted = is_ingame(&phase);
+        s.in_game = phase == Phase::InGame;
 
         let Some(game) = s.current.as_mut() else { continue };
         let mut changed = false;
-        if let Some((won, champion, id)) = result {
-            game.result = Some(if won { "win" } else { "loss" }.into());
-            game.champion = champion;
-            game.game_id = id;
+        if let Some(r) = status.result {
+            game.result = Some(if r.won { "win" } else { "loss" }.into());
+            game.champion = r.character;
+            game.game_id = r.match_id;
             result_fetched = true;
             changed = true;
         }
-        for m in messages {
+        for m in status.messages {
             // Ignore old post game chats from earlier games.
             if m.time_ms < game.start_ms - 120_000 || game.has_key(&m.id) {
                 continue;
@@ -315,16 +282,29 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
     };
     let mut error_logged = false;
     let mut previous_candidates: Vec<ocr::Line> = Vec::new();
+    // Chat format and region come from the adapter of the running game.
+    let mut adapter: Option<Box<dyn GameAdapter>> = None;
     loop {
         std::thread::sleep(Duration::from_millis(cfg.ocr_interval_ms.max(300)));
-        if !shared.lock().unwrap().ocr_wanted {
-            shared.lock().unwrap().ocr_status = "OCR ready".into();
-            continue;
+        let game_id = {
+            let mut s = shared.lock().unwrap();
+            match s.current.as_ref().filter(|_| s.in_game).map(|g| g.game.clone()) {
+                Some(id) => id,
+                None => {
+                    s.ocr_status = "OCR ready".into();
+                    continue;
+                }
+            }
+        };
+        if adapter.as_ref().map(|a| a.id()) != Some(game_id.as_str()) {
+            adapter = adapters::create(&game_id);
+            previous_candidates.clear();
         }
-        let lines = match reader.read() {
-            Ok(l) => {
+        let Some(a) = adapter.as_deref() else { continue };
+        let lines = match reader.read_raw(&adapters::chat_region(&cfg, a)) {
+            Ok(raw) => {
                 error_logged = false;
-                l
+                a.parse_chat(&raw)
             }
             Err(e) => {
                 if !error_logged {
@@ -389,7 +369,7 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             game.add(key, now, "ingame", line.sender.clone(), text.clone(), own);
             added = true;
             // Obvious pings need no rating by Claude.
-            if ocr::is_ping(&text) {
+            if a.is_ping(&text) {
                 if let Some(m) = game.messages.last_mut() {
                     m.rating = Some(Rating::Ping);
                 }
@@ -435,14 +415,16 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
         // 1. Pending messages from the running and the last game.
         let (mut job, mut from_archive): (Vec<(String, u64, claude::Input)>, Option<Game>) = (Vec::new(), None);
         let mut context = Vec::new();
+        let mut job_game = String::new();
         {
             let s = shared.lock().unwrap();
             for game in s.current.iter().chain(s.last.iter()) {
                 for m in game.messages.iter().filter(|m| m.rating.is_none() && !m.own) {
                     if job.is_empty() {
                         context = context_before(game, m.uid);
+                        job_game = game.game.clone();
                     }
-                    if job.len() < 25 {
+                    if job.len() < 25 && game.game == job_game {
                         job.push((game.id.clone(), m.uid, input(m)));
                     }
                 }
@@ -462,6 +444,7 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                 for m in game.messages.iter().filter(|m| m.rating.is_none() && !m.own).take(25) {
                     if job.is_empty() {
                         context = context_before(&game, m.uid);
+                        job_game = game.game.clone();
                     }
                     job.push((game.id.clone(), m.uid, input(m)));
                 }
@@ -474,7 +457,11 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
 
         shared.lock().unwrap().rating_status = format!("Rating {} messages...", job.len());
         let inputs: Vec<claude::Input> = job.iter().map(|(_, _, i)| i.clone()).collect();
-        let verdicts = match claude::rate(&cli, &cfg.claude_model, &context, &inputs) {
+        // A batch only holds messages of one game type (see below), so one prompt fits all.
+        let adapter = adapters::create(&job_game).or_else(|| adapters::create("lol"));
+        let info = adapter.as_deref().map(|a| claude::GameInfo { name: a.name(), hints: a.rating_hints() });
+        let info = info.unwrap_or(claude::GameInfo { name: "an online game", hints: "" });
+        let verdicts = match claude::rate(&cli, &cfg.claude_model, &info, &context, &inputs) {
             Ok(v) => v,
             Err(e) => {
                 log(&format!("Rating failed: {e}"));

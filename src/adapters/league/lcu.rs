@@ -5,6 +5,7 @@
 //! `127.0.0.1:<port>` with user `riot` are possible. The certificate is self-signed,
 //! so it is not verified (localhost only). Everything is read only.
 
+use crate::adapters::ClientMessage;
 use base64::Engine as _;
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -129,15 +130,6 @@ pub fn encode(s: &str) -> String {
         }
     }
     out
-}
-
-/// A chat message from the client.
-pub struct ClientMessage {
-    pub id: String,
-    pub text: String,
-    pub own: bool,
-    pub time_ms: i64,
-    pub source: &'static str,
 }
 
 impl Lcu {

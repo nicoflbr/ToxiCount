@@ -1,6 +1,6 @@
 # ToxiCount
 
-Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games.
+Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games. Other games can be added through game adapters (see *Writing a game adapter*).
 
 ## Download and install (beta)
 1. Download `toxicount-<version>-windows-x64.zip` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and unzip it anywhere.
@@ -62,7 +62,26 @@ ToxiCount serves the exported images in your local Wi-Fi (port 8772, `phone_enab
 | `toxicount.exe --prompt-dump <eval.json> <prompts.json>` | Writes the exact rating prompts for a set of test cases, to compare rating models |
 
 ## Tuning OCR
-Set `ocr_region` in `config.json` (fractions of the screen size) to the chat box. `ocr_threshold` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_history.txt`) to the data folder.
+Set the chat box per game in `config.json` under `ocr_regions` (adapter id, then fractions of the screen size), e.g. `"ocr_regions": { "lol": { "x": 0.0, "y": 0.6, "width": 0.33, "height": 0.28 } }`. Without an entry the adapter's default is used; an old `ocr_region` value is moved to `lol` automatically. `game` selects the adapter: `"auto"` (default, the first game that runs) or an id like `"lol"`. `ocr_threshold` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_history.txt`) to the data folder.
+
+## Writing a game adapter
+Everything that differs between games lives in `src/adapters/`; OCR capture and matching, rating, overlay, statistics, badges and images are shared. An adapter implements the `GameAdapter` trait (`src/adapters/mod.rs`):
+
+| Method | What it does |
+|---|---|
+| `id`, `name` | Stable short id stored in every game file (`lol`), display name used in the overlay log and the rating prompt |
+| `is_running` | Cheap check whether the game or its client runs (autostart, automatic selection) |
+| `poll` | Every 1.5 s: phase (`Idle`, `PreGame`, `InGame`, `PostGame`), overlay label, chat messages from an API, result after the game, own player name |
+| `chat_region` | Default chat box on screen |
+| `parse_chat` | Turns the OCR lines of one capture into `Sender: text` messages, dropping kill feed and UI text |
+| `is_ping`, `rating_hints` | Optional: automated messages that need no rating, extra rules for the rating prompt |
+
+Steps:
+1. Copy `src/adapters/template.rs` to `src/adapters/<game>.rs`. The template is a complete adapter for a game without an API (running while its process exists, `Name: text` chat lines); fill in the parts marked `TODO`.
+2. Register it in `src/adapters/mod.rs`: `pub mod <game>;`, the id in `IDS` and a line in `create`.
+3. Find the chat box with `toxicount.exe --ocr-test-full`, check the parsing with `--ocr-test` and `--ocr-replay`, add tests with real OCR lines.
+
+`src/adapters/league/` is the full example: phases, champ select and post game chat and the result through the League client API, its chat format, the profanity filter gaps and alt-click pings. Good next candidates are games with an official game state API (CS2 and Dota 2 have Game State Integration). Games with voice chat only cannot be read.
 
 ## Security
 - The statistics page only listens on `127.0.0.1` and only answers requests addressed to `127.0.0.1` or `localhost` (protection against DNS rebinding).

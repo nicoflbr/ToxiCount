@@ -50,6 +50,9 @@ pub struct Message {
 pub struct Game {
     /// File name without extension, e.g. "2026-12-12_20-15-03".
     pub id: String,
+    /// Game adapter id ("lol"). Games from before adapters existed are League games.
+    #[serde(default = "default_game")]
+    pub game: String,
     pub start_ms: i64,
     #[serde(alias = "ende_ms")]
     pub end_ms: Option<i64>,
@@ -75,11 +78,16 @@ pub struct Counts {
     pub pending: u32,
 }
 
+fn default_game() -> String {
+    "lol".into()
+}
+
 impl Game {
-    pub fn new() -> Game {
+    pub fn new(game: &str) -> Game {
         let now = chrono::Local::now();
         Game {
             id: now.format("%Y-%m-%d_%H-%M-%S").to_string(),
+            game: game.into(),
             start_ms: now.timestamp_millis(),
             end_ms: None,
             result: None,
@@ -222,7 +230,7 @@ mod tests {
 
     #[test]
     fn counting() {
-        let mut g = Game::new();
+        let mut g = Game::new("lol");
         g.add("a".into(), 0, "ingame", "x".into(), "gg wp".into(), false);
         g.add("b".into(), 0, "ingame", "y".into(), "noob".into(), false);
         g.messages[0].rating = Some(Rating::Positive);

@@ -5,6 +5,7 @@
 //! still accepted when reading (aliases) and replaced on the next write.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 /// Screen region of the in-game chat, as a fraction of the screen size (0.0 to 1.0).
@@ -21,6 +22,8 @@ pub struct Region {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Game adapter: "auto" (the first running game) or an adapter id such as "lol".
+    pub game: String,
     /// League install folder. Empty: detected from the Riot metadata.
     #[serde(alias = "league_ordner")]
     pub league_folder: String,
@@ -33,9 +36,11 @@ pub struct Config {
     /// Read the in-game chat with text recognition.
     #[serde(alias = "ocr_aktiv")]
     pub ocr_enabled: bool,
-    /// Chat region on screen.
-    #[serde(alias = "ocr_bereich")]
-    pub ocr_region: Region,
+    /// Chat region on screen per game adapter id. Missing: the adapter's default.
+    pub ocr_regions: BTreeMap<String, Region>,
+    /// Old single chat region (League only), moved to `ocr_regions["lol"]` on load.
+    #[serde(alias = "ocr_bereich", skip_serializing)]
+    pub ocr_region: Option<Region>,
     /// Time between two screen captures in milliseconds.
     #[serde(alias = "ocr_intervall_ms")]
     pub ocr_interval_ms: u64,
@@ -62,11 +67,13 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Config {
+            game: "auto".into(),
             league_folder: String::new(),
             claude_path: String::new(),
             claude_model: "sonnet".into(),
             ocr_enabled: true,
-            ocr_region: Region { x: 0.0, y: 0.60, width: 0.33, height: 0.28 },
+            ocr_regions: BTreeMap::new(),
+            ocr_region: None,
             ocr_interval_ms: 1500,
             ocr_threshold: 150,
             ocr_language: String::new(),
@@ -113,10 +120,13 @@ pub fn load() -> Config {
     let dir = data_dir();
     let _ = std::fs::create_dir_all(dir.join("games"));
     let path = dir.join("config.json");
-    let cfg: Config = std::fs::read_to_string(&path)
+    let mut cfg: Config = std::fs::read_to_string(&path)
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
+    if let Some(r) = cfg.ocr_region.take() {
+        cfg.ocr_regions.entry("lol".into()).or_insert(r);
+    }
     // Always write back, so new fields show up.
     if let Ok(s) = serde_json::to_string_pretty(&cfg) {
         let _ = std::fs::write(&path, s);
