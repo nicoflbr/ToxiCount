@@ -46,13 +46,21 @@
   .knopf { display: inline-block; padding: 3px 12px; border: 1px solid var(--rand); border-radius: 6px; color: var(--akzent); text-decoration: none; font-size: 12px; font-weight: 500; margin-left: 10px; vertical-align: 1px; }
   .knopf:hover { background: #232838; }
   .knopf.laeuft { color: var(--leise); pointer-events: none; }
+  .badges { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .badges .karte b { display: block; } .badges .wert { font-size: 13px; color: var(--leise); margin-bottom: 8px; }
+  .medaillen { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 74px; }
+  .medaille { cursor: pointer; border-radius: 8px; padding: 2px; } .medaille:hover { background: #232838; }
+  .ziel { font-size: 12px; color: var(--leise); margin-top: 8px; }
+  #teilen { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; z-index: 10; }
+  #teilen .karte { width: 380px; text-align: center; } #teilen svg.qr { width: 220px; height: 220px; background: #fff; padding: 12px; border-radius: 8px; }
+  #teilen img { max-width: 100%; max-height: 220px; border-radius: 6px; margin-bottom: 10px; }
 </style>
 </head>
 <body>
 <header><h1>ToxiCount</h1><span id="stand"></span></header>
 <main>
   <section>
-    <h2>All games <a class="knopf" href="/api/export" data-export>Export PNG (story)</a></h2>
+    <h2>All games <a class="knopf" href="/api/export" data-export>Export PNG (story)</a> <a class="knopf" href="#" id="handy">Images on phone</a></h2>
     <div class="kacheln" id="gesamt"></div>
   </section>
 
@@ -80,6 +88,11 @@
   </section>
 
   <section>
+    <h2>Badges</h2>
+    <div class="badges" id="badges"></div>
+  </section>
+
+  <section>
     <h2>Games</h2>
     <div class="zwei">
       <div class="karte" style="padding:0">
@@ -92,6 +105,8 @@
     </div>
   </section>
 </main>
+<div id="teilen"><div class="karte" id="teilen-inhalt"></div></div>
+<script src="/badges.js"></script>
 <script>
 let daten = { spiele: [], laufend: null };
 let auswahl = null;
@@ -205,6 +220,18 @@ function topBeleidigungen() {
     `</tbody></table>`;
 }
 
+function badgesZeichnen() {
+  const st = badgeStand(daten.spiele);
+  document.getElementById("badges").innerHTML = BADGE_ARTEN.map(a => {
+    const wert = a.wert(st), erreicht = a.stufen.filter(x => wert >= x), naechste = a.stufen.find(x => wert < x);
+    const medaillen = erreicht.map(x => `<span class="medaille" title="${badgeText(a.art, x)}: click to share" data-badge="${a.art}-${x}">${badgeSvg(a.art, x, 52)}</span>`).join("")
+      + (naechste ? `<span title="Next: ${badgeText(a.art, naechste)}" style="opacity:.6">${badgeSvg(a.art, naechste, 52, true)}</span>` : "");
+    const ziel = naechste ? `<div class="ziel">Next: ${badgeText(a.art, naechste)} (${wert}/${naechste})</div>
+      <div class="balken"><div style="width:${100 * wert / naechste}%;background:${a.farbe}"></div></div>` : `<div class="ziel">All badges unlocked</div>`;
+    return `<div class="karte"><b>${a.name}</b><div class="wert">${wert} so far · ${erreicht.length}/${a.stufen.length} badges</div><div class="medaillen">${medaillen}</div>${ziel}</div>`;
+  }).join("");
+}
+
 function liste() {
   const sp = [...daten.spiele].reverse();
   document.getElementById("liste").innerHTML = sp.length ? sp.map(s => {
@@ -236,26 +263,52 @@ function nachricht(n) {
   return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxic" : ""}</div>${esc(n.text)}${n.uebersetzung ? `<div class="leise">EN: ${esc(n.uebersetzung)}</div>` : ""}</div>`;
 }
 
-// Export dauert einige Sekunden (Edge rendert die Karte): Knopf so lange sperren.
-document.addEventListener("click", async e => {
-  const a = e.target.closest("a[data-export]");
-  if (!a) return;
-  e.preventDefault();
-  const alt = a.textContent;
-  a.textContent = "Creating image..."; a.classList.add("laeuft");
+// Export: Edge rendert die Karte (einige Sekunden), danach Dialog mit Vorschau, Download und QR-Code fürs Handy.
+async function exportieren(url, knopf) {
+  const alt = knopf ? knopf.textContent : "";
+  if (knopf) { knopf.textContent = "Creating image..."; knopf.classList.add("laeuft"); }
   try {
-    const r = await fetch(a.href);
+    const r = await fetch(url);
     if (!r.ok) throw new Error(await r.text());
-    const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "toxicount.png";
-    const url = URL.createObjectURL(await r.blob());
-    const link = document.createElement("a"); link.href = url; link.download = name; link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 5000);
-    a.textContent = alt;
-  } catch (err) { a.textContent = "Export failed"; setTimeout(() => a.textContent = alt, 4000); }
-  a.classList.remove("laeuft");
+    const datei = r.headers.get("X-Datei") || "";
+    const name = datei.split("/").pop() || "toxicount.png";
+    const bild = URL.createObjectURL(await r.blob());
+    let qr = "";
+    try {
+      const q = await fetch("/api/qr?datei=" + encodeURIComponent(datei));
+      if (q.ok) { const j = await q.json(); qr = `<p class="leise">Scan with your phone (same Wi-Fi):</p>${j.svg}<p class="leise" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`; }
+      else qr = `<p class="leise">${esc(await q.text())}</p>`;
+    } catch (e) {}
+    document.getElementById("teilen-inhalt").innerHTML = `<img src="${bild}" alt="">
+      <div><a class="knopf" href="${bild}" download="${esc(name)}">Download PNG</a> <a class="knopf" href="#" id="teilen-zu">Close</a></div>${qr}`;
+    document.getElementById("teilen").style.display = "flex";
+    document.getElementById("teilen-zu").onclick = ev => { ev.preventDefault(); document.getElementById("teilen").style.display = "none"; URL.revokeObjectURL(bild); };
+    if (knopf) knopf.textContent = alt;
+  } catch (err) {
+    if (knopf) { knopf.textContent = "Export failed"; setTimeout(() => knopf.textContent = alt, 4000); }
+  }
+  if (knopf) knopf.classList.remove("laeuft");
+}
+// QR-Code zur Galerie aller Bilder im WLAN.
+async function handyGalerie() {
+  const q = await fetch("/api/qr");
+  const inhalt = q.ok ? (j => `<b>All images on your phone</b><p class="leise">Scan with your phone (same Wi-Fi), then long-press an image to save it.</p>${j.svg}<p class="leise" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`)(await q.json())
+    : `<p class="leise">${esc(await q.text())}</p>`;
+  document.getElementById("teilen-inhalt").innerHTML = inhalt + `<div><a class="knopf" href="#" id="teilen-zu">Close</a></div>`;
+  document.getElementById("teilen").style.display = "flex";
+  document.getElementById("teilen-zu").onclick = ev => { ev.preventDefault(); document.getElementById("teilen").style.display = "none"; };
+}
+
+document.addEventListener("click", e => {
+  const a = e.target.closest("a[data-export]");
+  if (a) { e.preventDefault(); exportieren(a.href, a); return; }
+  const m = e.target.closest("[data-badge]");
+  if (m) exportieren("/api/export?badge=" + m.dataset.badge, null);
+  if (e.target.id === "teilen") e.target.style.display = "none";
+  if (e.target.id === "handy") { e.preventDefault(); handyGalerie(); }
 });
 
-function zeichnen() { gesamt(); verlauf(); vergleich(); topBeleidigungen(); liste(); detail(); }
+function zeichnen() {gesamt(); verlauf(); vergleich(); topBeleidigungen(); badgesZeichnen(); liste(); detail(); }
 
 async function laden() {
   try {

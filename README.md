@@ -32,6 +32,12 @@ Run once: `toxicount.exe --install-autostart`. This copies the program to `Docum
 ## Images
 After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\bilder`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
 
+## Badges
+Milestones for insults collected and positive messages (10, 20, 30, 50, 100, 200, 500, 1000 ... 100000) and for games tracked and clean games without toxic messages (1, 5, 10, 25 ... 1000). Each tier is a badge (bronze, silver, gold, platinum, diamond). The overlay announces new badges, a story-format badge image is saved to `bilder\badges`, and the statistics page shows all badges; click one to export it.
+
+## Images on your phone
+ToxiCount serves the exported images in your local Wi-Fi (port 8772, `handy_aktiv` / `handy_port` in `config.json`). Every export shows a QR code; **Images on phone** on the statistics page shows a QR code for a gallery of all images. The address contains a random key that changes on every start. Windows may ask once whether to allow ToxiCount in the firewall: allow it for private networks.
+
 ## Check modes (result in `pruefung.txt` in the data folder)
 | Command | Checks |
 |---|---|

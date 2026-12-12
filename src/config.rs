@@ -38,6 +38,9 @@ pub struct Config {
     pub ocr_debug: bool,
     /// Port der Statistikseite.
     pub port: u16,
+    /// Bilder im lokalen WLAN fürs Handy bereitstellen (QR-Code auf der Statistikseite).
+    pub handy_aktiv: bool,
+    pub handy_port: u16,
     /// Startposition des Overlays in Pixeln. Negativ: von rechts gemessen.
     pub overlay_x: f32,
     pub overlay_y: f32,
@@ -56,6 +59,8 @@ impl Default for Config {
             ocr_sprache: String::new(),
             ocr_debug: false,
             port: 8770,
+            handy_aktiv: true,
+            handy_port: 8772,
             overlay_x: -330.0,
             overlay_y: 40.0,
         }

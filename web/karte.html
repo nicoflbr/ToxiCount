@@ -41,11 +41,19 @@
     background: var(--karte); border: 1px solid var(--rand); border-radius: 40px; padding: 16px 28px; }
   .repo .gh { width: 34px; height: 34px; background: var(--akzent);
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z'/%3E%3C/svg%3E") center / contain no-repeat; }
+  .neu-badges { display: flex; gap: 18px; align-items: center; margin-top: 34px; background: var(--karte); border: 1px solid var(--rand); border-radius: 24px; padding: 14px 24px; }
+  .neu-badges .t { font-size: 24px; color: var(--akzent); font-weight: 700; }
+  .badge-gross { display: flex; flex-direction: column; align-items: center; text-align: center; margin-top: 70px; }
+  .badge-gross .titel { font-size: 64px; font-weight: 800; line-height: 1.1; margin-top: 30px; }
+  .badge-gross .tier { font-size: 30px; font-weight: 700; letter-spacing: 3px; text-transform: uppercase; margin-top: 14px; }
+  .badge-gross .wann { color: var(--leise); font-size: 26px; margin-top: 18px; }
+  .kicker { font-size: 28px; font-weight: 700; letter-spacing: 6px; text-transform: uppercase; color: var(--akzent); margin-top: 40px; text-align: center; }
   footer { color: var(--leise); font-size: 22px; display: flex; justify-content: space-between; border-top: 1px solid var(--rand); padding-top: 22px; }
 </style>
 </head>
 <body>
 <div id="inhalt"></div>
+<script src="/badges.js"></script>
 <script>
 const DATEN = /*DATEN*/null;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -84,6 +92,8 @@ const fuss = rechts => `<div class="rest"></div><footer><span>ToxiCount · LoL c
 
 function spielKarte(s) {
   const z = zaehlen([s]);
+  const neu = badgesInSpiel(DATEN.spiele, s.id);
+  const badgeZeile = neu.length ? `<div class="neu-badges">${neu.slice(0, 4).map(b => badgeSvg(b.art, b.stufe, 64)).join("")}<span class="t">Badge${neu.length > 1 ? "s" : ""} unlocked: ${neu.map(b => badgeText(b.art, b.stufe)).join(", ")}</span></div>` : "";
   const marke = { sieg: ["Victory", "sieg"], niederlage: ["Defeat", "niederlage"] }[s.ergebnis] || [s.ergebnis === "abgebrochen" ? "Cancelled" : "Game", "sonst"];
   const dauer = s.ende_ms ? Math.round((s.ende_ms - s.start_ms) / 60000) + " min" : "";
   return `<div class="logo">Toxi<b>Count</b></div>
@@ -91,7 +101,8 @@ function spielKarte(s) {
     <span class="marke ${marke[1]}">${marke[0]}</span>
     <div class="zahlen">${zahl(z.positiv, "positive", "pos")}${zahl(z.negativ, "negative", "neg")}${zahl(z.toxisch, "toxic", "tox")}${zahl(z.nachrichten, "messages read", "")}</div>
     ${anteil(z)}
-    <h2>Insults this game</h2>${liste(beleidigungen([s], 5))}
+    ${badgeZeile}
+    <h2>Insults this game</h2>${liste(beleidigungen([s], neu.length ? 3 : 5))}
     ${fuss("Game card")}`;
 }
 
@@ -109,8 +120,24 @@ function gesamtKarte(spiele) {
     ${fuss("Overall stats")}`;
 }
 
+function badgeKarte(kennung) {
+  const [art, s] = kennung.split("-"), stufe = Number(s), a = badgeArt(art);
+  const [tier, farbe] = badgeTier(art, stufe), wert = a.wert(badgeStand(DATEN.spiele));
+  const spiel = badgeErreichtIn(DATEN.spiele, art, stufe), naechste = a.stufen.find(x => x > stufe);
+  const titel = badgeText(art, stufe).replace(/^\d+ /, "");
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="kicker">Badge unlocked</div>
+    <div class="badge-gross">${badgeSvg(art, stufe, 520)}
+      <div class="titel"><span style="color:${a.farbe}">${stufe.toLocaleString("en-GB")}</span> ${esc(titel)}</div>
+      <div class="tier" style="color:${farbe}">${tier} badge</div>
+      <div class="wann">${[spiel ? "Unlocked " + tag(spiel.start_ms) : "", naechste ? `next: ${badgeZahl(naechste)} (${wert}/${naechste})` : ""].filter(Boolean).join(" · ")}</div></div>
+    ${fuss("Badge")}`;
+}
+
 const el = document.getElementById("inhalt");
-if (DATEN && DATEN.auswahl) {
+if (DATEN && DATEN.badge) {
+  el.innerHTML = badgeKarte(DATEN.badge);
+} else if (DATEN && DATEN.auswahl) {
   const s = DATEN.spiele.find(x => x.id === DATEN.auswahl);
   el.innerHTML = s ? spielKarte(s) : '<div class="leer">Game not found</div>';
 } else if (DATEN) {

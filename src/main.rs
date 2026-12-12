@@ -6,7 +6,9 @@ mod bild;
 mod claude;
 mod config;
 mod engine;
+mod handy;
 mod lcu;
+mod meilenstein;
 mod ocr;
 mod server;
 mod store;
@@ -44,6 +46,12 @@ fn main() -> eframe::Result<()> {
         std::thread::spawn(move || engine::bewertung_schleife(c, g));
         let (p, g) = (cfg.port, geteilt.clone());
         std::thread::spawn(move || server::starten(p, g));
+        let (p, g) = (cfg.port, geteilt.clone());
+        std::thread::spawn(move || engine::meilenstein_schleife(p, g));
+        if cfg.handy_aktiv {
+            let p = cfg.handy_port;
+            std::thread::spawn(move || handy::starten(p));
+        }
     }
 
     let (sw, _) = bildschirm();
@@ -249,7 +257,7 @@ impl eframe::App for Overlay {
         let ctx = ui.ctx().clone();
         ctx.request_repaint_after(Duration::from_millis(500));
 
-        let (phase, verbunden, ocr_status, bew_status, aktuell, letztes) = {
+        let (phase, verbunden, ocr_status, bew_status, aktuell, letztes, badge) = {
             let z = self.geteilt.lock().unwrap();
             (
                 z.phase.clone(),
@@ -258,6 +266,7 @@ impl eframe::App for Overlay {
                 z.bewertung_status.clone(),
                 z.aktuell.as_ref().map(|s| (s.zaehler(), letzte_toxische(s))),
                 z.letztes.as_ref().map(|s| (s.zaehler(), s.ergebnis.clone())),
+                z.meilenstein.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(15)).map(|(m, _)| m.clone()),
             )
         };
         let im_spiel = matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect");
@@ -299,6 +308,10 @@ impl eframe::App for Overlay {
                     zaehler_zeile(ui, z.positiv, z.negativ, z.toxisch, z.offen);
                 } else {
                     ui.label(egui::RichText::new("Waiting for the next game").color(GRAU).small());
+                }
+
+                if let Some(b) = &badge {
+                    ui.label(egui::RichText::new(format!("Badge unlocked: {b}")).color(GOLD).strong());
                 }
 
                 let hinweis = if bew_status.contains("paused") || bew_status.contains("not found") {

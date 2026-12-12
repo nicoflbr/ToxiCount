@@ -19,9 +19,51 @@ pub struct Zustand {
     pub bewertung_status: String,
     pub aktuell: Option<Spiel>,
     pub letztes: Option<Spiel>,
+    /// Zuletzt erreichte Badges für den Hinweis im Overlay.
+    pub meilenstein: Option<(String, Instant)>,
 }
 
 pub type Geteilt = Arc<Mutex<Zustand>>;
+
+/// Alle Spiele, chronologisch. Spiele im Speicher sind aktueller als die Dateien.
+pub fn alle_spiele_aktuell(geteilt: &Geteilt) -> Vec<Spiel> {
+    let (aktuell, letztes) = {
+        let z = geteilt.lock().unwrap();
+        (z.aktuell.clone(), z.letztes.clone())
+    };
+    let mut spiele = store::alle_spiele();
+    for s in [letztes, aktuell].into_iter().flatten() {
+        spiele.retain(|x| x.id != s.id);
+        spiele.push(s);
+    }
+    spiele.sort_by_key(|s| s.start_ms);
+    spiele
+}
+
+/// Prüft alle 10 Sekunden, ob neue Badges erreicht wurden: Hinweis im Overlay und Badge-Bild.
+pub fn meilenstein_schleife(port: u16, geteilt: Geteilt) {
+    let mut vorher = crate::meilenstein::stand(&alle_spiele_aktuell(&geteilt));
+    loop {
+        std::thread::sleep(Duration::from_secs(10));
+        let jetzt = crate::meilenstein::stand(&alle_spiele_aktuell(&geteilt));
+        let neu = crate::meilenstein::neu_erreicht(&vorher, &jetzt);
+        vorher = jetzt;
+        if neu.is_empty() {
+            continue;
+        }
+        let text = neu.iter().map(|b| b.text()).collect::<Vec<_>>().join(" · ");
+        log(&format!("Badge unlocked: {text}"));
+        geteilt.lock().unwrap().meilenstein = Some((text, Instant::now()));
+        let ordner = crate::bild::ordner().join("badges");
+        let _ = std::fs::create_dir_all(&ordner);
+        for b in neu {
+            let datei = format!("toxicount_badge_{}.png", b.kennung());
+            if let Err(e) = crate::bild::erzeugen(port, &format!("badge={}", b.kennung()), &ordner.join(&datei)) {
+                log(&format!("Badge image failed ({datei}): {e}"));
+            }
+        }
+    }
+}
 
 pub fn phase_text(phase: &str) -> &'static str {
     match phase {

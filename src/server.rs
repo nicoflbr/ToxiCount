@@ -2,10 +2,10 @@
 
 use crate::bild;
 use crate::engine::Geteilt;
-use crate::store;
 
 const SEITE: &str = include_str!("../web/index.html");
 const KARTE: &str = include_str!("../web/karte.html");
+const BADGES_JS: &str = include_str!("../web/badges.js");
 
 pub fn starten(port: u16, geteilt: Geteilt) {
     let server = match tiny_http::Server::http(("127.0.0.1", port)) {
@@ -34,16 +34,21 @@ fn bearbeiten(anfrage: tiny_http::Request, geteilt: &Geteilt, port: u16) {
     let url = anfrage.url().to_string();
     let (pfad, abfrage) = url.split_once('?').unwrap_or((url.as_str(), ""));
     let spiel = parameter(abfrage, "spiel").filter(|id| bild::gueltige_id(id)).map(str::to_string);
+    let badge = parameter(abfrage, "badge").filter(|k| crate::meilenstein::gueltige_kennung(k)).map(str::to_string);
 
     if pfad == "/api/export" {
-        let (q, name) = match &spiel {
-            Some(id) => (format!("spiel={id}"), format!("toxicount_{id}.png")),
-            None => ("gesamt=1".to_string(), "toxicount_all_games.png".to_string()),
+        let (q, name, ordner) = match (&spiel, &badge) {
+            (_, Some(k)) => (format!("badge={k}"), format!("toxicount_badge_{k}.png"), bild::ordner().join("badges")),
+            (Some(id), _) => (format!("spiel={id}"), format!("toxicount_{id}.png"), bild::ordner()),
+            _ => ("gesamt=1".to_string(), "toxicount_all_games.png".to_string(), bild::ordner()),
         };
-        let ziel = bild::ordner().join(&name);
+        let _ = std::fs::create_dir_all(&ordner);
+        let ziel = ordner.join(&name);
+        let relativ = if badge.is_some() { format!("badges/{name}") } else { name.clone() };
         let antwort = match bild::erzeugen(port, &q, &ziel).and_then(|_| std::fs::read(&ziel).map_err(|e| e.to_string())) {
             Ok(bytes) => tiny_http::Response::from_data(bytes)
                 .with_header(kopf("Content-Type", "image/png"))
+                .with_header(kopf("X-Datei", &relativ))
                 .with_header(kopf("Content-Disposition", &format!("attachment; filename=\"{name}\""))),
             Err(e) => {
                 crate::config::log(&format!("PNG export failed: {e}"));
@@ -56,12 +61,24 @@ fn bearbeiten(anfrage: tiny_http::Request, geteilt: &Geteilt, port: u16) {
         return;
     }
 
+    // QR-Code fürs Handy: zu einer Datei oder (ohne datei) zur Galerie.
+    if pfad == "/api/qr" {
+        let datei = parameter(abfrage, "datei").unwrap_or("").replace("%2F", "/").replace("%2f", "/");
+        let (inhalt, typ, status) = match crate::handy::url(&datei).and_then(|u| crate::handy::qr_svg(&u).map(|s| (u, s))) {
+            Ok((url, svg)) => (serde_json::json!({ "url": url, "svg": svg }).to_string(), "application/json; charset=utf-8", 200),
+            Err(e) => (format!("Phone sharing not available: {e}"), "text/plain; charset=utf-8", 503),
+        };
+        let _ = anfrage.respond(tiny_http::Response::from_string(inhalt).with_status_code(status).with_header(kopf("Content-Type", typ)));
+        return;
+    }
+
     let (inhalt, typ, status) = match pfad {
         "/" => (SEITE.to_string(), "text/html; charset=utf-8", 200),
-        "/api/daten" => (daten(geteilt, None), "application/json; charset=utf-8", 200),
+        "/badges.js" => (BADGES_JS.to_string(), "text/javascript; charset=utf-8", 200),
+        "/api/daten" => (daten(geteilt, None, None), "application/json; charset=utf-8", 200),
         // Daten direkt einbetten, damit Edge beim Screenshot nicht auf Anfragen warten muss.
         "/karte" => {
-            let json = daten(geteilt, spiel.as_deref()).replace('<', "\\u003c");
+            let json = daten(geteilt, spiel.as_deref(), badge.as_deref()).replace('<', "\\u003c");
             (KARTE.replace("/*DATEN*/null", &json), "text/html; charset=utf-8", 200)
         }
         _ => ("not found".to_string(), "text/plain; charset=utf-8", 404),
@@ -73,19 +90,10 @@ fn bearbeiten(anfrage: tiny_http::Request, geteilt: &Geteilt, port: u16) {
     let _ = anfrage.respond(antwort);
 }
 
-fn daten(geteilt: &Geteilt, auswahl: Option<&str>) -> String {
-    let (laufend, aktuell, letztes) = {
-        let z = geteilt.lock().unwrap();
-        (z.aktuell.as_ref().map(|s| s.id.clone()), z.aktuell.clone(), z.letztes.clone())
-    };
-    let mut spiele = store::alle_spiele();
-    // Spiele im Speicher sind aktueller als die Dateien (z. B. frische Bewertungen).
-    for s in [letztes, aktuell].into_iter().flatten() {
-        spiele.retain(|x| x.id != s.id);
-        spiele.push(s);
-    }
-    spiele.sort_by_key(|s| s.start_ms);
-    serde_json::json!({ "laufend": laufend, "spiele": spiele, "auswahl": auswahl }).to_string()
+fn daten(geteilt: &Geteilt, auswahl: Option<&str>, badge: Option<&str>) -> String {
+    let laufend = geteilt.lock().unwrap().aktuell.as_ref().map(|s| s.id.clone());
+    let spiele = crate::engine::alle_spiele_aktuell(geteilt);
+    serde_json::json!({ "laufend": laufend, "spiele": spiele, "auswahl": auswahl, "badge": badge }).to_string()
 }
 
 /// Pfad zu Microsoft Edge, falls installiert.
