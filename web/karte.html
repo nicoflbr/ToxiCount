@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ToxiCount card</title>
+<style>
+  /* Instagram-Story 1080 x 1920 (9:16). Oben und unten ca. 250 px frei für Profilzeile und Antwortfeld. */
+  :root { --bg: #0f1117; --karte: #181b24; --rand: #262a36; --text: #e6e8ee; --leise: #8a90a2;
+    --pos: #3fb37f; --neg: #e5534b; --tox: #c13cff; --akzent: #c8aa6e; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; }
+  body { font: 28px/1.35 "Segoe UI", system-ui, sans-serif; color: var(--text);
+    background: radial-gradient(circle at 100% 0%, #2f1f42 0, transparent 50%), radial-gradient(circle at 0% 100%, #2a2416 0, transparent 45%), var(--bg); }
+  #inhalt { display: flex; flex-direction: column; height: 100%; padding: 260px 76px 250px; }
+  .logo { font-size: 88px; font-weight: 800; color: var(--akzent); letter-spacing: 1px; line-height: 1; }
+  .logo b { color: var(--tox); }
+  .unter { color: var(--leise); font-size: 30px; margin-top: 18px; }
+  .marke { display: inline-block; margin-top: 28px; padding: 8px 30px; border-radius: 30px; font-size: 34px; font-weight: 700; align-self: flex-start; }
+  .sieg { background: #1c3a2c; color: var(--pos); } .niederlage { background: #3d1f1e; color: var(--neg); }
+  .sonst { background: #2a2e3a; color: var(--text); }
+  .zahlen { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 70px; }
+  .zahl { background: var(--karte); border: 1px solid var(--rand); border-radius: 28px; padding: 34px 36px; }
+  .zahl .w { font-size: 118px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .zahl .n { color: var(--leise); font-size: 26px; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .tox { color: var(--tox); } .leise { color: var(--leise); }
+  .anteil { margin-top: 60px; }
+  .anteil .kopf { display: flex; justify-content: space-between; color: var(--leise); font-size: 26px; margin-bottom: 12px; }
+  .anteil .kopf b { color: var(--text); }
+  .balken { height: 22px; border-radius: 11px; overflow: hidden; display: flex; background: var(--rand); }
+  h2 { font-size: 26px; font-weight: 700; color: var(--leise); text-transform: uppercase; letter-spacing: 2px; margin: 70px 0 14px; }
+  ol { margin: 0; padding: 0; list-style: none; }
+  li { display: flex; gap: 18px; align-items: baseline; padding: 16px 0; border-bottom: 1px solid var(--rand); white-space: nowrap; overflow: hidden; }
+  li .nr { color: var(--leise); width: 34px; flex: none; }
+  li .text { display: flex; flex-direction: column; min-width: 0; }
+  li .t { color: var(--tox); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
+  li .en { color: var(--leise); font-size: 22px; overflow: hidden; text-overflow: ellipsis; }
+  li .x { margin-left: auto; color: var(--leise); flex: none; }
+  .leer { color: var(--leise); padding: 12px 0; }
+  .rest { flex: 1; }
+  footer { color: var(--leise); font-size: 22px; display: flex; justify-content: space-between; border-top: 1px solid var(--rand); padding-top: 22px; }
+</style>
+</head>
+<body>
+<div id="inhalt"></div>
+<script>
+const DATEN = /*DATEN*/null;
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const datum = ms => new Date(ms).toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const tag = ms => new Date(ms).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
+
+function zaehlen(spiele) {
+  const z = { positiv: 0, negativ: 0, neutral: 0, toxisch: 0, nachrichten: 0 };
+  for (const s of spiele) for (const n of s.nachrichten) { z.nachrichten++; if (n.bewertung) z[n.bewertung]++; if (n.toxisch) z.toxisch++; }
+  return z;
+}
+function beleidigungen(spiele, max) {
+  const g = new Map();
+  for (const s of spiele) for (const n of s.nachrichten) {
+    if (!n.toxisch) continue;
+    const k = n.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
+    if (!k) continue;
+    const e = g.get(k) || { text: n.text.trim(), en: n.uebersetzung, anzahl: 0 };
+    e.anzahl++; g.set(k, e);
+  }
+  return [...g.values()].sort((a, b) => b.anzahl - a.anzahl).slice(0, max);
+}
+const zahl = (w, n, k) => `<div class="zahl"><div class="w ${k}">${w}</div><div class="n">${n}</div></div>`;
+function anteil(z) {
+  const b = z.positiv + z.negativ, p = b ? Math.round(100 * z.positiv / b) : 0;
+  return `<div class="anteil"><div class="kopf"><span>Share positive</span><b>${b ? p + " %" : "-"}</b></div>
+    <div class="balken"><div style="width:${p}%;background:var(--pos)"></div><div style="width:${b ? 100 - p : 0}%;background:var(--neg)"></div></div></div>`;
+}
+function liste(eintraege) {
+  if (!eintraege.length) return '<div class="leer">No toxic messages. Clean game!</div>';
+  return "<ol>" + eintraege.map((e, i) => `<li><span class="nr">${i + 1}</span><span class="text"><span class="t">${esc(e.text)}</span>${e.en ? `<span class="en">${esc(e.en)}</span>` : ""}</span><span class="x">${e.anzahl > 1 ? e.anzahl + "x" : ""}</span></li>`).join("") + "</ol>";
+}
+const fuss = rechts => `<div class="rest"></div><footer><span>ToxiCount · LoL chat analysis</span><span>${rechts}</span></footer>`;
+
+function spielKarte(s) {
+  const z = zaehlen([s]);
+  const marke = { sieg: ["Victory", "sieg"], niederlage: ["Defeat", "niederlage"] }[s.ergebnis] || [s.ergebnis === "abgebrochen" ? "Cancelled" : "Game", "sonst"];
+  const dauer = s.ende_ms ? Math.round((s.ende_ms - s.start_ms) / 60000) + " min" : "";
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="unter">${datum(s.start_ms)}${s.champion ? " · " + esc(s.champion) : ""}${dauer ? " · " + dauer : ""}</div>
+    <span class="marke ${marke[1]}">${marke[0]}</span>
+    <div class="zahlen">${zahl(z.positiv, "positive", "pos")}${zahl(z.negativ, "negative", "neg")}${zahl(z.toxisch, "toxic", "tox")}${zahl(z.nachrichten, "messages read", "")}</div>
+    ${anteil(z)}
+    <h2>Insults this game</h2>${liste(beleidigungen([s], 5))}
+    ${fuss("Game card")}`;
+}
+
+function gesamtKarte(spiele) {
+  const echte = spiele.filter(s => s.ergebnis !== "abgebrochen");
+  const z = zaehlen(echte);
+  const siege = echte.filter(s => s.ergebnis === "sieg").length, niederlagen = echte.filter(s => s.ergebnis === "niederlage").length;
+  const seit = echte.length ? "since " + tag(echte[0].start_ms) : "";
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="unter">All games ${seit}</div>
+    <span class="marke sonst">${echte.length} games · ${siege}W ${niederlagen}L</span>
+    <div class="zahlen">${zahl(z.positiv, "positive", "pos")}${zahl(z.negativ, "negative", "neg")}${zahl(z.toxisch, "toxic", "tox")}${zahl(echte.length ? (z.toxisch / echte.length).toFixed(1) : "-", "toxic per game", "tox")}</div>
+    ${anteil(z)}
+    <h2>Top insults</h2>${liste(beleidigungen(echte, 5))}
+    ${fuss("Overall stats")}`;
+}
+
+const el = document.getElementById("inhalt");
+if (DATEN && DATEN.auswahl) {
+  const s = DATEN.spiele.find(x => x.id === DATEN.auswahl);
+  el.innerHTML = s ? spielKarte(s) : '<div class="leer">Game not found</div>';
+} else if (DATEN) {
+  el.innerHTML = gesamtKarte(DATEN.spiele);
+}
+</script>
+</body>
+</html>

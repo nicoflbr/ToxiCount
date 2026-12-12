@@ -43,13 +43,16 @@
   .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
   .balken { height: 10px; border-radius: 5px; overflow: hidden; display: flex; background: var(--rand); }
   .balken div { height: 100%; }
+  .knopf { display: inline-block; padding: 3px 12px; border: 1px solid var(--rand); border-radius: 6px; color: var(--akzent); text-decoration: none; font-size: 12px; font-weight: 500; margin-left: 10px; vertical-align: 1px; }
+  .knopf:hover { background: #232838; }
+  .knopf.laeuft { color: var(--leise); pointer-events: none; }
 </style>
 </head>
 <body>
 <header><h1>ToxiCount</h1><span id="stand"></span></header>
 <main>
   <section>
-    <h2>All games</h2>
+    <h2>All games <a class="knopf" href="/api/export" data-export>Export PNG (story)</a></h2>
     <div class="kacheln" id="gesamt"></div>
   </section>
 
@@ -217,7 +220,7 @@ function detail() {
   if (!s) { el.innerHTML = '<div class="leer">Click a game in the list</div>'; return; }
   const z = zaehlen(s);
   const toxisch = s.nachrichten.filter(n => n.toxisch);
-  let html = `<b>${datum(s.start_ms)}</b> ${ergebnisMarke(s)} ${esc(s.champion)}
+  let html = `<b>${datum(s.start_ms)}</b> ${ergebnisMarke(s)} ${esc(s.champion)} <a class="knopf" href="/api/export?spiel=${encodeURIComponent(s.id)}" data-export>Export PNG (story)</a>
     <p><span class="pos">${z.positiv} positive</span> · <span class="neg">${z.negativ} negative</span> · <span class="tox">${z.toxisch} toxic</span> · <span class="leise">${z.neutral} neutral${z.offen ? ", " + z.offen + " pending" : ""}</span></p>`;
   if (toxisch.length) {
     html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxisch.map(nachricht).join("");
@@ -232,6 +235,25 @@ function nachricht(n) {
   const bew = n.bewertung ? { positiv: "positive", negativ: "negative", neutral: "neutral" }[n.bewertung] : "pending";
   return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxic" : ""}</div>${esc(n.text)}${n.uebersetzung ? `<div class="leise">EN: ${esc(n.uebersetzung)}</div>` : ""}</div>`;
 }
+
+// Export dauert einige Sekunden (Edge rendert die Karte): Knopf so lange sperren.
+document.addEventListener("click", async e => {
+  const a = e.target.closest("a[data-export]");
+  if (!a) return;
+  e.preventDefault();
+  const alt = a.textContent;
+  a.textContent = "Creating image..."; a.classList.add("laeuft");
+  try {
+    const r = await fetch(a.href);
+    if (!r.ok) throw new Error(await r.text());
+    const name = (r.headers.get("Content-Disposition") || "").match(/filename="([^"]+)"/)?.[1] || "toxicount.png";
+    const url = URL.createObjectURL(await r.blob());
+    const link = document.createElement("a"); link.href = url; link.download = name; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+    a.textContent = alt;
+  } catch (err) { a.textContent = "Export failed"; setTimeout(() => a.textContent = alt, 4000); }
+  a.classList.remove("laeuft");
+});
 
 function zeichnen() { gesamt(); verlauf(); vergleich(); topBeleidigungen(); liste(); detail(); }
 

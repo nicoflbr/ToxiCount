@@ -2,6 +2,7 @@
 //! League of Legends. Live-Overlay, Auswertung nach jedem Spiel, Gesamtstatistik.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod bild;
 mod claude;
 mod config;
 mod engine;
@@ -23,6 +24,10 @@ fn main() -> eframe::Result<()> {
         );
     }
     let cfg = config::laden();
+    if std::env::args().nth(1).as_deref() == Some("--watch") {
+        waechter(&cfg);
+        return Ok(());
+    }
     if let Some(modus) = std::env::args().nth(1) {
         pruefmodus(&modus, &cfg);
         return Ok(());
@@ -139,6 +144,37 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                 }
             }
         }
+        // Autostart: kopiert das Programm in den Datenordner und trägt den Wächter
+        // unter HKCU\...\Run ein. Der Wächter startet ToxiCount, sobald der League-Client läuft.
+        "--install-autostart" => {
+            let ziel_ordner = config::datenordner().join("programm");
+            let _ = std::fs::create_dir_all(&ziel_ordner);
+            let ziel = ziel_ordner.join("toxicount.exe");
+            let quelle = std::env::current_exe().unwrap_or_default();
+            if quelle != ziel {
+                if let Err(e) = std::fs::copy(&quelle, &ziel) {
+                    aus += &format!("Cannot copy program (is ToxiCount running from there?): {e}\n");
+                }
+            }
+            let wert = format!("\"{}\" --watch", ziel.display());
+            let ok = std::process::Command::new("reg")
+                .args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/t", "REG_SZ", "/d", &wert, "/f"])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            aus += &format!("Autostart entry: {}\nProgram: {}\n", if ok { "ok" } else { "FAILED" }, ziel.display());
+            if ok && std::process::Command::new(&ziel).arg("--watch").spawn().is_ok() {
+                aus += "Watcher started.\n";
+            }
+        }
+        "--remove-autostart" => {
+            let ok = std::process::Command::new("reg")
+                .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/f"])
+                .status()
+                .map(|s| s.success())
+                .unwrap_or(false);
+            aus += &format!("Autostart entry removed: {}\n", if ok { "ok" } else { "not found" });
+        }
         // Bewertet Beispielnachrichten über die Claude CLI.
         "--claude-test" => {
             let beispiele = ["gg wp, gut gespielt", "well that went really good", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [censored] yourself", "wow great job jungle, 0 ganks", "are you smurfing", "smurf kid ruining games", "du bist so ein spast", "putain de merde t'es nul"];
@@ -177,7 +213,7 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => aus += "Unknown mode. Available: --ocr-test, --ocr-test-full, --ocr-replay, --claude-test, --client-test\n",
+        _ => aus += "Unknown mode. Available: --ocr-test, --ocr-test-full, --ocr-replay, --claude-test, --client-test, --install-autostart, --remove-autostart, --watch\n",
     }
     print!("{aus}");
     let _ = std::fs::write(config::datenordner().join("pruefung.txt"), aus);
@@ -284,6 +320,9 @@ impl eframe::App for Overlay {
                         if ui.small_button("Statistics").clicked() {
                             server::oeffnen(self.port);
                         }
+                        if ui.small_button("Images").clicked() {
+                            bild::ordner_oeffnen();
+                        }
                         if ui.small_button("Quit").clicked() {
                             if let Some(s) = &self.geteilt.lock().unwrap().aktuell {
                                 s.speichern();
@@ -314,6 +353,29 @@ fn zaehler_zeile(ui: &mut egui::Ui, pos: u32, neg: u32, tox: u32, offen: u32) {
             ui.label(egui::RichText::new(format!("{offen} pending")).color(GRAU).small());
         }
     });
+}
+
+/// Wächter für den Autostart: läuft unsichtbar ab der Anmeldung und startet ToxiCount,
+/// sobald der League-Client läuft (lockfile vorhanden) und ToxiCount noch nicht läuft.
+fn waechter(cfg: &config::Config) {
+    // Nur ein Wächter gleichzeitig: der zweite bekommt den Port nicht und beendet sich.
+    let Ok(_sperre) = std::net::TcpListener::bind(("127.0.0.1", cfg.port + 1)) else { return };
+    config::log("Watcher started");
+    let exe = std::env::current_exe().unwrap_or_default();
+    let adresse = std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port));
+    loop {
+        std::thread::sleep(Duration::from_secs(5));
+        let league = lcu::league_ordner(&cfg.league_ordner).map(|o| o.join("lockfile").is_file()).unwrap_or(false);
+        if !league {
+            continue;
+        }
+        if std::net::TcpStream::connect_timeout(&adresse, Duration::from_millis(500)).is_ok() {
+            continue;
+        }
+        config::log("League client detected, starting ToxiCount");
+        let _ = std::process::Command::new(&exe).env("LOLCHAT_AUTO", "1").spawn();
+        std::thread::sleep(Duration::from_secs(30));
+    }
 }
 
 fn letzte_toxische(s: &store::Spiel) -> Option<String> {

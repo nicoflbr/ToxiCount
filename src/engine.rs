@@ -50,19 +50,46 @@ fn gehoert_zum_spiel(phase: &str) -> bool {
 }
 
 /// Schließt das laufende Spiel ab und merkt es als "letztes".
-fn abschliessen(z: &mut Zustand, war_ingame: bool) {
-    let Some(mut spiel) = z.aktuell.take() else { return };
+/// Gibt die Spiel-ID zurück, wenn ein echtes Spiel (mit In-Game-Phase) endete.
+fn abschliessen(z: &mut Zustand, war_ingame: bool) -> Option<String> {
+    let Some(mut spiel) = z.aktuell.take() else { return None };
     spiel.ende_ms = Some(chrono::Local::now().timestamp_millis());
     if !war_ingame {
         spiel.ergebnis = Some("abgebrochen".into());
         if spiel.nachrichten.is_empty() {
             spiel.loeschen();
-            return;
+            return None;
         }
     }
     spiel.speichern();
     log(&format!("Game {} finished: {:?}, {} messages", spiel.id, spiel.ergebnis, spiel.nachrichten.len()));
+    let id = war_ingame.then(|| spiel.id.clone());
     z.letztes = Some(spiel);
+    id
+}
+
+/// Nach Spielende: auf die letzten Bewertungen warten, dann Spielkarte und Gesamtkarte als PNG speichern.
+fn bilder_nach_spielende(port: u16, geteilt: Geteilt, id: String) {
+    std::thread::spawn(move || {
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(120) {
+            let offen = {
+                let z = geteilt.lock().unwrap();
+                z.letztes.as_ref().filter(|s| s.id == id).map(|s| s.zaehler().offen).unwrap_or(0)
+            };
+            if offen == 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_secs(3));
+        }
+        let ordner = crate::bild::ordner();
+        for (abfrage, datei) in [(format!("spiel={id}"), format!("toxicount_{id}.png")), ("gesamt=1".to_string(), "toxicount_all_games.png".to_string())] {
+            match crate::bild::erzeugen(port, &abfrage, &ordner.join(&datei)) {
+                Ok(()) => log(&format!("Image saved: {datei}")),
+                Err(e) => log(&format!("Image export failed ({datei}): {e}")),
+            }
+        }
+    });
 }
 
 /// Hauptschleife für den Client: Phasen und Client-Chat. Läuft im eigenen Thread.
@@ -71,6 +98,9 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
     let mut eigene_id = String::new();
     let mut war_ingame = false;
     let mut ergebnis_geholt = false;
+    // Vom Autostart gestartet: beenden, wenn der League-Client eine Weile geschlossen ist.
+    let auto = std::env::var("LOLCHAT_AUTO").is_ok();
+    let mut getrennt_seit: Option<Instant> = None;
     loop {
         std::thread::sleep(Duration::from_millis(1500));
         if lcu.is_none() {
@@ -88,13 +118,19 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
                 log("Lost connection to the client");
             }
             lcu = None;
+            let seit = *getrennt_seit.get_or_insert_with(Instant::now);
             let mut z = geteilt.lock().unwrap();
+            if auto && z.aktuell.is_none() && seit.elapsed() > Duration::from_secs(180) {
+                log("League client closed, quitting (autostart)");
+                std::process::exit(0);
+            }
             z.client_verbunden = false;
             z.ocr_soll = false;
             z.phase.clear();
             continue;
         };
         let l = lcu.as_ref().unwrap();
+        getrennt_seit = None;
 
         // Ergebnis außerhalb der Sperre holen (Netzwerk).
         let ergebnis = if phase == "EndOfGame" && !ergebnis_geholt { l.ergebnis() } else { None };
@@ -106,7 +142,9 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
 
         // Neues Champ Select nach einem fertigen Spiel: altes abschließen.
         if phase == "ChampSelect" && z.aktuell.as_ref().map(|s| s.ergebnis.is_some()).unwrap_or(false) {
-            abschliessen(&mut z, true);
+            if let Some(id) = abschliessen(&mut z, true) {
+                bilder_nach_spielende(cfg.port, geteilt.clone(), id);
+            }
         }
         if gehoert_zum_spiel(&phase) {
             if z.aktuell.is_none() {
@@ -133,7 +171,9 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
                 war_ingame = true;
             }
         } else if z.aktuell.is_some() {
-            abschliessen(&mut z, war_ingame);
+            if let Some(id) = abschliessen(&mut z, war_ingame) {
+                bilder_nach_spielende(cfg.port, geteilt.clone(), id);
+            }
         }
         z.ocr_soll = ist_ingame(&phase);
 
