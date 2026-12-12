@@ -187,7 +187,7 @@ function topBeleidigungen() {
     if (!n.toxisch) continue;
     const schluessel = n.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
     if (!schluessel) continue;
-    const g = gruppen.get(schluessel) || { text: n.text.trim(), anzahl: 0, spiele: new Set(), zuletzt: 0 };
+    const g = gruppen.get(schluessel) || { text: n.text.trim(), uebersetzung: n.uebersetzung, anzahl: 0, spiele: new Set(), zuletzt: 0 };
     g.anzahl++; g.spiele.add(s.id); g.zuletzt = Math.max(g.zuletzt, n.zeit_ms);
     gruppen.set(schluessel, g);
   }
@@ -196,7 +196,7 @@ function topBeleidigungen() {
   if (!liste.length) { el.innerHTML = '<div class="leer">No toxic messages yet</div>'; return; }
   const max = liste[0].anzahl;
   el.innerHTML = `<table class="top"><thead><tr><th>#</th><th>Message</th><th style="width:40%"></th><th>Count</th><th>Games</th><th>Last seen</th></tr></thead><tbody>` +
-    liste.map((g, i) => `<tr><td class="leise">${i + 1}</td><td class="tox">${esc(g.text)}</td>
+    liste.map((g, i) => `<tr><td class="leise">${i + 1}</td><td class="tox">${esc(g.text)}${g.uebersetzung ? ` <span class="leise">(EN: ${esc(g.uebersetzung)})</span>` : ""}</td>
       <td><div class="balken"><div style="width:${100 * g.anzahl / max}%;background:var(--tox)"></div></div></td>
       <td>${g.anzahl}</td><td class="leise">${g.spiele.size}</td><td class="leise">${datum(g.zuletzt)}</td></tr>`).join("") +
     `</tbody></table>`;
@@ -230,7 +230,7 @@ function detail() {
 function nachricht(n) {
   const klasse = n.toxisch ? "toxisch" : (n.bewertung || "");
   const bew = n.bewertung ? { positiv: "positive", negativ: "negative", neutral: "neutral" }[n.bewertung] : "pending";
-  return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxic" : ""}</div>${esc(n.text)}</div>`;
+  return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxic" : ""}</div>${esc(n.text)}${n.uebersetzung ? `<div class="leise">EN: ${esc(n.uebersetzung)}</div>` : ""}</div>`;
 }
 
 function zeichnen() { gesamt(); verlauf(); vergleich(); topBeleidigungen(); liste(); detail(); }

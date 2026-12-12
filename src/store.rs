@@ -30,6 +30,9 @@ pub struct Nachricht {
     pub bewertung: Option<Bewertung>,
     #[serde(default)]
     pub toxisch: bool,
+    /// Englische Übersetzung fremdsprachiger Beleidigungen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uebersetzung: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -86,6 +89,7 @@ impl Spiel {
             eigene,
             bewertung: None,
             toxisch: false,
+            uebersetzung: None,
         });
     }
 

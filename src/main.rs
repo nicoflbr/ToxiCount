@@ -141,7 +141,7 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
         }
         // Bewertet Beispielnachrichten über die Claude CLI.
         "--claude-test" => {
-            let beispiele = ["gg wp, gut gespielt", "well that went really good", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [censored] yourself", "wow great job jungle, 0 ganks", "are you smurfing", "smurf kid ruining games"];
+            let beispiele = ["gg wp, gut gespielt", "well that went really good", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [censored] yourself", "wow great job jungle, 0 ganks", "are you smurfing", "smurf kid ruining games", "du bist so ein spast", "putain de merde t'es nul"];
             let eingaben: Vec<claude::Eingabe> =
                 beispiele.iter().map(|t| claude::Eingabe { quelle: "ingame".into(), text: t.to_string() }).collect();
             match claude::finden(&cfg.claude_pfad) {
@@ -317,5 +317,6 @@ fn zaehler_zeile(ui: &mut egui::Ui, pos: u32, neg: u32, tox: u32, offen: u32) {
 }
 
 fn letzte_toxische(s: &store::Spiel) -> Option<String> {
-    s.nachrichten.iter().rev().find(|n| n.toxisch).map(|n| n.text.clone())
+    // Fremdsprachige Beleidigungen auf Englisch zeigen.
+    s.nachrichten.iter().rev().find(|n| n.toxisch).map(|n| n.uebersetzung.clone().unwrap_or_else(|| n.text.clone()))
 }

@@ -16,10 +16,12 @@ pub struct Eingabe {
     pub text: String,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Ergebnis {
     pub bewertung: Bewertung,
     pub toxisch: bool,
+    /// Englische Übersetzung, nur bei toxischen Nachrichten in einer anderen Sprache.
+    pub uebersetzung: Option<String>,
 }
 
 /// Sucht die CLI: Konfiguration, dann PATH, dann die Kopie der Claude-Desktop-App.
@@ -61,8 +63,9 @@ Fuer jede Nachricht:\n\
 - s = \"neu\": reine Information oder Absprache (\"drag 1 min\", \"mid mia\", \"ok\", Pick-Absprachen, Timer).\n\
 - t = true nur bei toxischem Verhalten: Beleidigung, Rassismus, Sexismus, Drohung, Wunsch zu Schaden, gezieltes Niedermachen einer Person. Sonst false.\n\
 - [censored] steht fuer ein Schimpfwort, das der Filter des Spiels ausgeblendet hat. Nachrichten wie \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" sind Beleidigungen: s = \"neg\", t = true. Zeichensalat mitten im Satz kann ebenfalls ein gefiltertes Schimpfwort sein.\n\
+- e: nur wenn t = true und die Nachricht nicht auf Englisch ist: sinngemaesse englische Uebersetzung (kurz, Schimpfwoerter ausgeschrieben, ohne Erklaerung). Sonst e weglassen.\n\
 Antworte ausschliesslich mit einem JSON-Array, ein Eintrag pro Nachricht, ohne weiteren Text:\n\
-[{\"i\":0,\"s\":\"neu\",\"t\":false}]\n\nNachrichten:\n",
+[{\"i\":0,\"s\":\"neu\",\"t\":false},{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}]\n\nNachrichten:\n",
     );
     for (i, n) in nachrichten.iter().enumerate() {
         let text: String = n.text.replace(['\n', '\r'], " ").chars().take(300).collect();
@@ -90,7 +93,12 @@ pub fn antwort_lesen(text: &str, anzahl: usize) -> Result<Vec<Option<Ergebnis>>,
             _ => continue,
         };
         let toxisch = e.get("t").and_then(|x| x.as_bool()).unwrap_or(false);
-        aus[i] = Some(Ergebnis { bewertung, toxisch });
+        let uebersetzung = e
+            .get("e")
+            .and_then(|x| x.as_str())
+            .map(|x| x.trim().to_string())
+            .filter(|x| toxisch && !x.is_empty());
+        aus[i] = Some(Ergebnis { bewertung, toxisch, uebersetzung });
     }
     Ok(aus)
 }
@@ -162,9 +170,9 @@ mod tests {
 
     #[test]
     fn antwort_mit_text_drumherum() {
-        let r = antwort_lesen("Hier: [{\"i\":1,\"s\":\"neg\",\"t\":true},{\"i\":0,\"s\":\"pos\",\"t\":false}] fertig", 3).unwrap();
-        assert_eq!(r[0], Some(Ergebnis { bewertung: Bewertung::Positiv, toxisch: false }));
-        assert_eq!(r[1], Some(Ergebnis { bewertung: Bewertung::Negativ, toxisch: true }));
+        let r = antwort_lesen("Hier: [{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"you idiot\"},{\"i\":0,\"s\":\"pos\",\"t\":false,\"e\":\"x\"}] fertig", 3).unwrap();
+        assert_eq!(r[0], Some(Ergebnis { bewertung: Bewertung::Positiv, toxisch: false, uebersetzung: None }));
+        assert_eq!(r[1], Some(Ergebnis { bewertung: Bewertung::Negativ, toxisch: true, uebersetzung: Some("you idiot".into()) }));
         assert_eq!(r[2], None);
     }
 

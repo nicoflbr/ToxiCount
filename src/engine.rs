@@ -218,6 +218,7 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
             n.text = text;
             n.bewertung = None;
             n.toxisch = false;
+            n.uebersetzung = None;
             nachgebessert = true;
         }
         let kandidaten = abgleich.neue;
@@ -318,6 +319,7 @@ pub fn bewertung_schleife(cfg: Config, geteilt: Geteilt) {
                     Some(e) => {
                         n.bewertung = Some(e.bewertung);
                         n.toxisch = e.toxisch;
+                        n.uebersetzung = e.uebersetzung.clone();
                         geaendert = true;
                     }
                     None => {
