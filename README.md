@@ -2,6 +2,14 @@
 
 Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games.
 
+## Download and install (beta)
+1. Download `toxicount-<version>-windows-x64.zip` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and unzip it anywhere.
+2. Requirements: Windows 10/11, Microsoft Edge (for the image export), and the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup).
+3. Start `toxicount.exe`, or run `toxicount.exe --install-autostart` once to start it automatically with League.
+4. Set League to borderless or windowed mode so the in-game chat can be read.
+
+This is a beta: expect rough edges, especially with OCR on unusual resolutions or chat sizes. Please report problems as GitHub issues.
+
 ## What it reads
 - **Champ select and post game chat** through the League client's local API (read only, `lockfile` in the install folder).
 - **In-game chat** through Windows text recognition (OCR) of a screen region. No access to game memory, so no conflict with Vanguard. Borderless or windowed mode only.
