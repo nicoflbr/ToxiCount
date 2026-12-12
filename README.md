@@ -2,6 +2,12 @@
 
 Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games. Other games can be added through game adapters (see *Writing a game adapter*).
 
+![Statistics page: totals, trend per game, wins vs losses](docs/images/statistics.png)
+
+<p align="center"><img src="docs/images/story-cards.png" alt="Story images: game card, all games, badge" width="760"></p>
+
+*Screenshots use made-up demo data.*
+
 ## Download and install (beta)
 1. Download `toxicount-<version>-windows-x64.zip` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and unzip it anywhere.
 2. Requirements: Windows 10/11, Microsoft Edge (for the image export), and the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup).
@@ -39,6 +45,8 @@ The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --s
 - **Reset statistics** on the statistics page moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
 - Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `log.txt`).
 
+![Game list and details with every rated message](docs/images/game-details.png)
+
 ## Autostart with League
 Run once: `toxicount.exe --install-autostart`. This copies the program to `Documents\ToxiCount\app` and adds a watcher to Windows autostart. The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
 
@@ -47,6 +55,8 @@ After every game ToxiCount saves a game card and an overall card as PNG in Insta
 
 ## Badges
 Milestones for insults collected and positive messages (10, 20, 30, 50, 100, 200, 500, 1000 ... 100000) and for games tracked and clean games without toxic messages (1, 5, 10, 25 ... 1000). A languages badge counts how many different languages the collected insults came in (2, 3, 4, 5, 6, 8, 10, 15, 20, 30); the rating returns the language of every toxic message. Each tier is a badge (bronze, silver, gold, platinum, diamond). The overlay announces new badges, a story-format badge image is saved to `images\badges`, and the statistics page shows all badges; click one to export it.
+
+![Badges on the statistics page](docs/images/badges.png)
 
 ## Images on your phone
 ToxiCount serves the exported images in your local Wi-Fi (port 8772, `phone_enabled` / `phone_port` in `config.json`). Every export shows a QR code; **Images on phone** on the statistics page shows a QR code for a gallery of all images. The address contains a random key that changes on every start. Windows may ask once whether to allow ToxiCount in the firewall: allow it for private networks.
