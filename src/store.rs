@@ -44,6 +44,24 @@ pub struct Message {
     /// English translation of insults in other languages.
     #[serde(default, alias = "uebersetzung", skip_serializing_if = "Option::is_none")]
     pub translation: Option<String>,
+    /// Language of a toxic message as ISO 639-1 code ("en", "de", "sv").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+}
+
+impl Message {
+    /// Language of an insult from another player, for the languages badge. Older ratings
+    /// have no language: without a translation they were English, otherwise unknown.
+    pub fn insult_language(&self) -> Option<String> {
+        if !self.toxic || self.own || self.rating == Some(Rating::Ping) {
+            return None;
+        }
+        match (&self.lang, &self.translation) {
+            (Some(l), _) => Some(l.clone()),
+            (None, None) => Some("en".into()),
+            (None, Some(_)) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -112,6 +130,7 @@ impl Game {
             rating: None,
             toxic: false,
             translation: None,
+            lang: None,
         });
     }
 

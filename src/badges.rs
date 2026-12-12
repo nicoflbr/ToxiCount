@@ -8,6 +8,8 @@ use crate::store::Game;
 pub const TIERS: &[u64] = &[10, 20, 30, 50, 100, 200, 500, 1000, 2000, 5000, 10_000, 20_000, 50_000, 100_000];
 /// Tiers for games and clean games.
 pub const GAME_TIERS: &[u64] = &[1, 5, 10, 25, 50, 100, 250, 500, 1000];
+/// Tiers for the number of languages insults came in.
+pub const LANGUAGE_TIERS: &[u64] = &[2, 3, 4, 5, 6, 8, 10, 15, 20, 30];
 
 #[derive(Clone, Copy, Default, PartialEq, Debug)]
 pub struct Progress {
@@ -16,6 +18,8 @@ pub struct Progress {
     pub games: u64,
     /// Finished games without a toxic message.
     pub clean: u64,
+    /// Different languages of collected insults.
+    pub languages: u64,
 }
 
 /// An unlocked badge, e.g. kind "insults", tier 50.
@@ -41,6 +45,7 @@ impl Badge {
             ("games", 1) => "1 game tracked".into(),
             ("games", _) => format!("{n} games tracked"),
             ("clean", 1) => "1 clean game".into(),
+            ("languages", _) => format!("Insults in {n} languages"),
             _ => format!("{n} clean games"),
         }
     }
@@ -53,6 +58,7 @@ pub fn valid_id(id: &str) -> bool {
     match kind {
         "insults" | "positive" => TIERS.contains(&tier),
         "games" | "clean" => GAME_TIERS.contains(&tier),
+        "languages" => LANGUAGE_TIERS.contains(&tier),
         _ => false,
     }
 }
@@ -65,13 +71,16 @@ impl Progress {
             positive: self.positive.max(o.positive),
             games: self.games.max(o.games),
             clean: self.clean.max(o.clean),
+            languages: self.languages.max(o.languages),
         }
     }
 }
 
 pub fn progress(games: &[Game]) -> Progress {
     let mut p = Progress::default();
+    let mut languages = std::collections::BTreeSet::new();
     for g in games {
+        languages.extend(g.messages.iter().filter_map(|m| m.insult_language()));
         let c = g.counts();
         p.insults += c.toxic as u64;
         p.positive += c.positive as u64;
@@ -84,16 +93,18 @@ pub fn progress(games: &[Game]) -> Progress {
             p.clean += 1;
         }
     }
+    p.languages = languages.len() as u64;
     p
 }
 
 /// Badges unlocked between two progress values.
 pub fn newly_unlocked(before: &Progress, now: &Progress) -> Vec<Badge> {
-    let kinds: [(u64, u64, &[u64], &'static str); 4] = [
+    let kinds: [(u64, u64, &[u64], &'static str); 5] = [
         (before.insults, now.insults, TIERS, "insults"),
         (before.positive, now.positive, TIERS, "positive"),
         (before.games, now.games, GAME_TIERS, "games"),
         (before.clean, now.clean, GAME_TIERS, "clean"),
+        (before.languages, now.languages, LANGUAGE_TIERS, "languages"),
     ];
     let mut out = Vec::new();
     for (old, new, tiers, kind) in kinds {
@@ -112,10 +123,10 @@ mod tests {
 
     #[test]
     fn thresholds() {
-        let a = Progress { insults: 9, positive: 19, games: 0, clean: 0 };
-        let b = Progress { insults: 21, positive: 19, games: 1, clean: 0 };
+        let a = Progress { insults: 9, positive: 19, games: 0, clean: 0, languages: 3 };
+        let b = Progress { insults: 21, positive: 19, games: 1, clean: 0, languages: 4 };
         let texts: Vec<String> = newly_unlocked(&a, &b).iter().map(|b| b.text()).collect();
-        assert_eq!(texts, ["10 insults collected", "20 insults collected", "1 game tracked"]);
+        assert_eq!(texts, ["10 insults collected", "20 insults collected", "1 game tracked", "Insults in 4 languages"]);
         assert!(newly_unlocked(&b, &b).is_empty());
         // Short dip and recovery: with the high-water mark there is no second badge.
         let dip = Progress { insults: 19, ..b };
@@ -127,6 +138,8 @@ mod tests {
     fn ids() {
         assert!(valid_id("insults-50"));
         assert!(valid_id("clean-25"));
+        assert!(valid_id("languages-4"));
+        assert!(!valid_id("languages-1"));
         assert!(!valid_id("insults-51"));
         assert!(!valid_id("x-10"));
         assert!(!valid_id("insults-50&a=b"));

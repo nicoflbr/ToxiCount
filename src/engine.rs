@@ -348,6 +348,7 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             m.rating = None;
             m.toxic = false;
             m.translation = None;
+            m.lang = None;
             corrected = true;
         }
         let candidates = matched.new;
@@ -488,6 +489,7 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                         m.rating = Some(v.rating);
                         m.toxic = v.toxic;
                         m.translation = v.translation.clone();
+                        m.lang = v.lang.clone();
                         changed = true;
                     }
                     None => {

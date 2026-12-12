@@ -40,6 +40,8 @@ pub struct Verdict {
     pub toxic: bool,
     /// English translation, only for toxic messages in another language.
     pub translation: Option<String>,
+    /// Language of a toxic message (ISO 639-1).
+    pub lang: Option<String>,
 }
 
 /// Finds the CLI: configuration, then PATH, then the copy inside the Claude desktop app.
@@ -90,9 +92,10 @@ For each message:\n\
 - s = \"neu\": plain information or coordination (\"drag 1 min\", \"mid mia\", \"ok\", pick coordination, timers), laughing or filler (\"xd\", \"lol\", \"mhm\"), typos and fragments without clear meaning (\"F R\", \"cy\").\n\
 {}- t = true only for toxic behavior aimed at a person: insults, racism, sexism, threats, wishing harm, deliberately tearing a person down. Otherwise false. Most negative messages are not toxic: blaming, sarcasm, ff, \"report x\" and complaints are s = \"neg\", t = false. Swearing about the game, the situation or oneself is not toxic. A rough nickname for an enemy character in banter (\"the fat one\") is not toxic. When unsure, t = false.\n\
 - [censored] stands for a swear word hidden by the game's filter. Messages like \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" are insults: s = \"neg\", t = true. Garbled characters in the middle of a sentence can also be a filtered swear word. But [censored] can also be a text recognition artifact (a gap in the line): if the words around it do not form an insult, ignore [censored] and rate the rest, e.g. \"Vayne [censored] r razor\" is a ping, \"mb sry [censored] ProVenT\" is an apology, \"[censored] n go with me\" is coordination. A [censored] next to garbled or meaningless words is an artifact, not toxic.\n\
+- l: only if t = true: the language of the message as ISO 639-1 code (\"en\", \"de\", \"sv\" ...). Otherwise omit l.\n\
 - e: only if t = true and the message is not in English: a short English translation of its meaning, without explanation. English messages containing [censored] count as English: no e. Otherwise omit e.\n\
 Reply only with a JSON array, one entry per message, without any other text:\n\
-[{{\"i\":0,\"s\":\"neu\",\"t\":false}},{{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}}]\n",
+[{{\"i\":0,\"s\":\"neu\",\"t\":false}},{{\"i\":1,\"s\":\"neg\",\"t\":true,\"l\":\"de\",\"e\":\"uninstall the game, idiot\"}}]\n",
         game.name.replace(['\n', '\r'], " "),
         game.hints,
     );
@@ -139,7 +142,12 @@ pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, 
             .and_then(|x| x.as_str())
             .map(|x| x.trim().to_string())
             .filter(|x| toxic && !x.is_empty());
-        out[i] = Some(Verdict { rating, toxic, translation });
+        let lang = e
+            .get("l")
+            .and_then(|x| x.as_str())
+            .map(|x| x.trim().to_lowercase())
+            .filter(|x| toxic && (2..=3).contains(&x.len()) && x.chars().all(|c| c.is_ascii_lowercase()));
+        out[i] = Some(Verdict { rating, toxic, translation, lang });
     }
     Ok(out)
 }
@@ -251,9 +259,9 @@ mod tests {
 
     #[test]
     fn response_with_surrounding_text() {
-        let r = parse_response("Here: [{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"you idiot\"},{\"i\":0,\"s\":\"pos\",\"t\":false,\"e\":\"x\"}] done", 3).unwrap();
-        assert_eq!(r[0], Some(Verdict { rating: Rating::Positive, toxic: false, translation: None }));
-        assert_eq!(r[1], Some(Verdict { rating: Rating::Negative, toxic: true, translation: Some("you idiot".into()) }));
+        let r = parse_response("Here: [{\"i\":1,\"s\":\"neg\",\"t\":true,\"l\":\"DE\",\"e\":\"you idiot\"},{\"i\":0,\"s\":\"pos\",\"t\":false,\"l\":\"en\",\"e\":\"x\"}] done", 3).unwrap();
+        assert_eq!(r[0], Some(Verdict { rating: Rating::Positive, toxic: false, translation: None, lang: None }));
+        assert_eq!(r[1], Some(Verdict { rating: Rating::Negative, toxic: true, translation: Some("you idiot".into()), lang: Some("de".into()) }));
         assert_eq!(r[2], None);
     }
 
@@ -271,7 +279,7 @@ mod tests {
     #[test]
     fn self_corrected_response() {
         let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"e\":\"x\"}]\n\nWait, it is English. Corrected:\n\n[{\"i\":0,\"s\":\"neg\",\"t\":false}]\n", 1).unwrap();
-        assert_eq!(r[0], Some(Verdict { rating: Rating::Negative, toxic: false, translation: None }));
+        assert_eq!(r[0], Some(Verdict { rating: Rating::Negative, toxic: false, translation: None, lang: None }));
     }
 
     #[test]

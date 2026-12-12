@@ -128,8 +128,11 @@ function badgeCard(id) {
   return `<div class="logo">Toxi<b>Count</b></div>
     <div class="kicker">Badge unlocked</div>
     <div class="badge-big">${badgeSvg(kind, tier, 520)}
-      <div class="title"><span style="color:${k.color}">${tier.toLocaleString("en-GB")}</span> ${esc(title)}</div>
+      <div class="title">${kind === "languages"
+        ? `Insults in <span style="color:${k.color}">${tier}</span> languages`
+        : `<span style="color:${k.color}">${tier.toLocaleString("en-GB")}</span> ${esc(title)}`}</div>
       <div class="rank" style="color:${color}">${rank} badge</div>
+      ${kind === "languages" ? `<div class="when">${esc(badgeProgress(DATA.games).languageList.join(", "))}</div>` : ""}
       <div class="when">${[game ? "Unlocked " + day(game.start_ms) : "", next ? `next: ${badgeNumber(next)} (${value}/${next})` : ""].filter(Boolean).join(" · ")}</div></div>
     ${footer("Badge")}`;
 }

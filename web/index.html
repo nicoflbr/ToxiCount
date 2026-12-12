@@ -230,7 +230,8 @@ function drawBadges() {
       + (next ? `<span title="Next: ${badgeText(k.kind, next)}" style="opacity:.6">${badgeSvg(k.kind, next, 52, true)}</span>` : "");
     const goal = next ? `<div class="goal">Next: ${badgeText(k.kind, next)} (${value}/${next})</div>
       <div class="bar"><div style="width:${100 * value / next}%;background:${k.color}"></div></div>` : `<div class="goal">All badges unlocked</div>`;
-    return `<div class="card"><b>${k.name}</b><div class="value">${value} so far · ${unlocked.length}/${k.tiers.length} badges</div><div class="medals">${medals}</div>${goal}</div>`;
+    const list = k.kind === "languages" && p.languageList.length ? ` (${esc(p.languageList.join(", "))})` : "";
+    return `<div class="card"><b>${k.name}</b><div class="value">${value} so far${list} · ${unlocked.length}/${k.tiers.length} badges</div><div class="medals">${medals}</div>${goal}</div>`;
   }).join("");
 }
 
