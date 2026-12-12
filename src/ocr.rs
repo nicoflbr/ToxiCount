@@ -437,10 +437,20 @@ pub fn abgleichen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Abgleich {
     let neue = match paare.first() {
         // Nichts passt: Chat war ausgeblendet, alles im Bild ist neu.
         None => jetzt.to_vec(),
+        // Bildzeilen nach dem Anker der Reihe nach mit den gespeicherten Nachrichten nach
+        // dem Anker vergleichen: Passende sind alt, der Rest ist neu. Verlesene Zeilen,
+        // die dabei fälschlich als neu gelten, fängt die Bestätigung über zwei Bilder ab.
         Some(&(si, cj)) => {
-            let rest_gespeichert = n - 1 - si;
-            let rest_bild = m - 1 - cj;
-            if rest_bild > rest_gespeichert { jetzt[m - (rest_bild - rest_gespeichert)..].to_vec() } else { Vec::new() }
+            let rest = &s[si + 1..];
+            let mut p = 0;
+            let mut neu = Vec::new();
+            for zeile in &jetzt[cj + 1..] {
+                match (p..rest.len()).find(|&k| gleiche_zeile(&rest[k], zeile)) {
+                    Some(k) => p = k + 1,
+                    None => neu.push(zeile.clone()),
+                }
+            }
+            neu
         }
     };
     let besser = paare

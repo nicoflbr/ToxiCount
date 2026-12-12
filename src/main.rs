@@ -97,7 +97,20 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
             match std::fs::read_to_string(&pfad) {
                 Err(e) => aus += &format!("Fehler beim Lesen von {}: {e}\n", pfad.display()),
                 Ok(inhalt) => {
-                    let mut gespeichert: Vec<ocr::Zeile> = Vec::new();
+                    // Optional: Startstand aus einer Spieldatei (dritter Parameter).
+                    let mut gespeichert: Vec<ocr::Zeile> = std::env::args()
+                        .nth(3)
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .and_then(|s| serde_json::from_str::<store::Spiel>(&s).ok())
+                        .map(|s| {
+                            s.nachrichten
+                                .into_iter()
+                                .filter(|n| n.quelle == "ingame")
+                                .map(|n| ocr::Zeile { zeitstempel: String::new(), absender: n.absender, text: n.text })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let start = gespeichert.len();
                     let mut kandidaten_vorher: Vec<ocr::Zeile> = Vec::new();
                     for block in inhalt.split("=== ").filter(|b| !b.trim().is_empty()) {
                         let mut zeilen = block.lines();
@@ -119,8 +132,8 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                             gespeichert.push(n);
                         }
                     }
-                    aus += &format!("\n{} Nachrichten gezählt:\n", gespeichert.len());
-                    for n in &gespeichert {
+                    aus += &format!("\n{} Nachrichten gezählt (davon {} aus dem Startstand):\n", gespeichert.len(), start);
+                    for n in &gespeichert[start..] {
                         aus += &format!("  {}\n", n.text);
                     }
                 }
