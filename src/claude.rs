@@ -102,6 +102,35 @@ pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, 
     Ok(out)
 }
 
+/// The long-lived token. Processes started from another program (a terminal, the watcher)
+/// may not have the user environment variable, so it is also read from `HKCU\Environment`.
+fn oauth_token() -> Option<String> {
+    static TOKEN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    TOKEN
+        .get_or_init(|| {
+            if let Ok(t) = std::env::var("CLAUDE_CODE_OAUTH_TOKEN") {
+                if !t.trim().is_empty() {
+                    return Some(t.trim().to_string());
+                }
+            }
+            let mut cmd = Command::new("reg");
+            cmd.args(["query", r"HKCU\Environment", "/v", "CLAUDE_CODE_OAUTH_TOKEN"]);
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000);
+            }
+            let out = cmd.output().ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            text.lines()
+                .find(|l| l.contains("CLAUDE_CODE_OAUTH_TOKEN"))
+                .and_then(|l| l.split_whitespace().last())
+                .map(str::to_string)
+                .filter(|t| t.len() > 20)
+        })
+        .clone()
+}
+
 /// Calls the CLI. Usually takes a few seconds.
 pub fn rate(cli: &PathBuf, model: &str, messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
     if messages.is_empty() {
@@ -117,6 +146,10 @@ pub fn rate(cli: &PathBuf, model: &str, messages: &[Input]) -> Result<Vec<Option
     cmd.args(["-p", "--model", model, "--output-format", "text", "--max-turns", "1"])
         .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])
         .current_dir(&workdir)
+        // Variables of a parent Claude session must not change how the CLI signs in.
+        .env_remove("CLAUDECODE")
+        .env_remove("CLAUDE_CODE_ENTRYPOINT")
+        .env_remove("ANTHROPIC_API_KEY")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -125,6 +158,12 @@ pub fn rate(cli: &PathBuf, model: &str, messages: &[Input]) -> Result<Vec<Option
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    match oauth_token() {
+        Some(t) => {
+            cmd.env("CLAUDE_CODE_OAUTH_TOKEN", t);
+        }
+        None => return Err("Claude token missing: run `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN (see README)".into()),
     }
     let mut child = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {
