@@ -103,9 +103,15 @@ Reply only with a JSON array, one entry per message, without any other text:\n\
 
 /// Parses the CLI response. Missing entries stay `None`.
 pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, String> {
-    let start = text.find('[').ok_or("no JSON list in the response")?;
     let end = text.rfind(']').ok_or("no JSON list in the response")?;
-    let list: serde_json::Value = serde_json::from_str(&text[start..=end]).map_err(|e| format!("JSON error: {e}"))?;
+    // The model sometimes corrects itself ("[...] Wait, ... Corrected: [...]"): the last
+    // complete list counts, so try the opening brackets from the back.
+    let list: serde_json::Value = text[..end]
+        .match_indices('[')
+        .map(|(i, _)| i)
+        .rev()
+        .find_map(|start| serde_json::from_str::<serde_json::Value>(&text[start..=end]).ok().filter(|v| v.is_array()))
+        .ok_or("no valid JSON list in the response")?;
     let mut out = vec![None; count];
     for e in list.as_array().ok_or("not a list")? {
         let Some(i) = e.get("i").and_then(|x| x.as_u64()).map(|x| x as usize) else { continue };
@@ -250,6 +256,12 @@ mod tests {
         let p = prompt(&c, &m);
         assert!(p.contains("- [ingame] Stizza90 (Vayne): mid top huge gap\n"));
         assert!(p.ends_with("0 [ingame] Shaclowns (Shaco) [me]: gg\n"));
+    }
+
+    #[test]
+    fn self_corrected_response() {
+        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"e\":\"x\"}]\n\nWait, it is English. Corrected:\n\n[{\"i\":0,\"s\":\"neg\",\"t\":false}]\n", 1).unwrap();
+        assert_eq!(r[0], Some(Verdict { rating: Rating::Negative, toxic: false, translation: None }));
     }
 
     #[test]
