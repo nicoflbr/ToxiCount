@@ -1,0 +1,272 @@
+//! LoL-Chat-Auswertung: zählt positive, negative und toxische Chat-Nachrichten in
+//! League of Legends. Live-Overlay, Auswertung nach jedem Spiel, Gesamtstatistik.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod claude;
+mod config;
+mod engine;
+mod lcu;
+mod ocr;
+mod server;
+mod store;
+
+use eframe::egui;
+use engine::{Geteilt, Zustand};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+fn main() -> eframe::Result<()> {
+    unsafe {
+        // Echte Pixel für die Bildschirmaufnahme, auch bei 125 % / 150 % Skalierung.
+        let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
+            windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        );
+    }
+    let cfg = config::laden();
+    if let Some(modus) = std::env::args().nth(1) {
+        pruefmodus(&modus, &cfg);
+        return Ok(());
+    }
+    config::log("Gestartet");
+
+    let geteilt: Geteilt = Arc::new(Mutex::new(Zustand::default()));
+    {
+        let (c, g) = (cfg.clone(), geteilt.clone());
+        std::thread::spawn(move || engine::client_schleife(c, g));
+        let (c, g) = (cfg.clone(), geteilt.clone());
+        std::thread::spawn(move || engine::ocr_schleife(c, g));
+        let (c, g) = (cfg.clone(), geteilt.clone());
+        std::thread::spawn(move || engine::bewertung_schleife(c, g));
+        let (p, g) = (cfg.port, geteilt.clone());
+        std::thread::spawn(move || server::starten(p, g));
+    }
+
+    let (sw, _) = bildschirm();
+    let x = if cfg.overlay_x < 0.0 { sw + cfg.overlay_x } else { cfg.overlay_x };
+    let optionen = eframe::NativeOptions {
+        viewport: egui::ViewportBuilder::default()
+            .with_title("LoL-Chat-Auswertung")
+            .with_inner_size([300.0, 120.0])
+            .with_position([x, cfg.overlay_y])
+            .with_decorations(false)
+            .with_transparent(true)
+            .with_always_on_top()
+            .with_taskbar(false)
+            .with_resizable(false),
+        ..Default::default()
+    };
+    eframe::run_native(
+        "LoL-Chat-Auswertung",
+        optionen,
+        Box::new(move |_cc| Ok(Box::new(Overlay { geteilt, port: cfg.port, durchklickbar: false }))),
+    )
+}
+
+/// Prüfmodi für die Einrichtung. Ausgabe in `pruefung.txt` im Datenordner,
+/// weil die Release-Version kein Konsolenfenster hat.
+fn pruefmodus(modus: &str, cfg: &config::Config) {
+    let mut aus = String::new();
+    match modus {
+        // Liest den eingestellten Chat-Bereich (oder mit --ocr-test-voll den ganzen Bildschirm).
+        "--ocr-test" | "--ocr-test-voll" => {
+            let bereich = if modus == "--ocr-test-voll" {
+                config::Bereich { x: 0.0, y: 0.0, breite: 1.0, hoehe: 1.0 }
+            } else {
+                cfg.ocr_bereich.clone()
+            };
+            match ocr::Leser::neu(cfg) {
+                Ok(l) => match l.mit_debug().lesen_roh(&bereich) {
+                    Ok(zeilen) => {
+                        aus += &format!("{} Zeilen erkannt (Bild: ocr_letztes.bmp)\n", zeilen.len());
+                        for z in zeilen {
+                            let chat = ocr::zeile_lesen(&z)
+                                .map(|c| format!("  => Chat: [{}] {} : {}", c.zeitstempel, c.absender, c.text))
+                                .unwrap_or_default();
+                            aus += &format!("{z}{chat}\n");
+                        }
+                    }
+                    Err(e) => aus += &format!("Fehler: {e}\n"),
+                },
+                Err(e) => aus += &format!("Fehler: {e}\n"),
+            }
+        }
+        // Bewertet Beispielnachrichten über die Claude CLI.
+        "--claude-test" => {
+            let beispiele = ["gg wp, gut gespielt", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!"];
+            let eingaben: Vec<claude::Eingabe> =
+                beispiele.iter().map(|t| claude::Eingabe { quelle: "ingame".into(), text: t.to_string() }).collect();
+            match claude::finden(&cfg.claude_pfad) {
+                None => aus += "Claude CLI nicht gefunden\n",
+                Some(cli) => {
+                    aus += &format!("CLI: {}\n", cli.display());
+                    let start = std::time::Instant::now();
+                    match claude::bewerten(&cli, &cfg.claude_modell, &eingaben) {
+                        Ok(erg) => {
+                            for (t, e) in beispiele.iter().zip(erg) {
+                                aus += &format!("{t:35} => {e:?}\n");
+                            }
+                        }
+                        Err(e) => aus += &format!("Fehler: {e}\n"),
+                    }
+                    aus += &format!("Dauer: {:.1} s\n", start.elapsed().as_secs_f32());
+                }
+            }
+        }
+        // Prüft die Verbindung zum League-Client.
+        "--client-test" => match lcu::league_ordner(&cfg.league_ordner) {
+            None => aus += "League-Ordner nicht gefunden\n",
+            Some(o) => {
+                aus += &format!("League-Ordner: {}\n", o.display());
+                match lcu::Lcu::verbinden(&o) {
+                    None => aus += "Client läuft nicht (keine lockfile)\n",
+                    Some(l) => {
+                        aus += &format!("Phase: {:?}\n", l.phase());
+                        aus += &format!("Eigene Chat-ID: {:?}\n", l.eigene_id());
+                        let n = l.spiel_nachrichten(&l.eigene_id().unwrap_or_default());
+                        aus += &format!("{} Nachrichten in Champ-Select/Post-Game-Chats\n", n.len());
+                    }
+                }
+            }
+        },
+        _ => aus += "Unbekannter Modus. Möglich: --ocr-test, --ocr-test-voll, --claude-test, --client-test\n",
+    }
+    print!("{aus}");
+    let _ = std::fs::write(config::datenordner().join("pruefung.txt"), aus);
+}
+
+/// Bildschirmgröße in logischen Punkten (für die Overlay-Position).
+fn bildschirm() -> (f32, f32) {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    let (w, h) = unsafe { (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)) };
+    let dpi = unsafe { windows::Win32::UI::HiDpi::GetDpiForSystem() } as f32 / 96.0;
+    (w as f32 / dpi.max(1.0), h as f32 / dpi.max(1.0))
+}
+
+struct Overlay {
+    geteilt: Geteilt,
+    port: u16,
+    /// Im Spiel gehen Mausklicks durch das Overlay hindurch ins Spiel.
+    durchklickbar: bool,
+}
+
+const GRUEN: egui::Color32 = egui::Color32::from_rgb(63, 179, 127);
+const ROT: egui::Color32 = egui::Color32::from_rgb(229, 83, 75);
+const LILA: egui::Color32 = egui::Color32::from_rgb(193, 60, 255);
+const GRAU: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
+const GOLD: egui::Color32 = egui::Color32::from_rgb(200, 170, 110);
+
+impl eframe::App for Overlay {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        let ctx = ui.ctx().clone();
+        ctx.request_repaint_after(Duration::from_millis(500));
+
+        let (phase, verbunden, ocr_status, bew_status, aktuell, letztes) = {
+            let z = self.geteilt.lock().unwrap();
+            (
+                z.phase.clone(),
+                z.client_verbunden,
+                z.ocr_status.clone(),
+                z.bewertung_status.clone(),
+                z.aktuell.as_ref().map(|s| (s.zaehler(), letzte_toxische(s))),
+                z.letztes.as_ref().map(|s| (s.zaehler(), s.ergebnis.clone())),
+            )
+        };
+        let im_spiel = matches!(phase.as_str(), "GameStart" | "InProgress" | "Reconnect");
+        if im_spiel != self.durchklickbar {
+            self.durchklickbar = im_spiel;
+            ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(im_spiel));
+        }
+
+        let rahmen = egui::Frame::new()
+            .fill(egui::Color32::from_rgba_unmultiplied(12, 14, 20, if im_spiel { 170 } else { 225 }))
+            .corner_radius(8.0)
+            .inner_margin(10.0)
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(200, 170, 110, 90)));
+
+        {
+            let antwort = rahmen.show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new("LoL-Chat").strong().color(GOLD));
+                    let farbe = if verbunden { GRUEN } else { GRAU };
+                    ui.label(egui::RichText::new("●").color(farbe));
+                    ui.label(egui::RichText::new(engine::phase_text(&phase)).color(GRAU).small());
+                });
+
+                if let Some((z, toxisch)) = &aktuell {
+                    zaehler_zeile(ui, z.positiv, z.negativ, z.toxisch, z.offen);
+                    if let Some(t) = toxisch {
+                        let kurz: String = t.chars().take(42).collect();
+                        ui.label(egui::RichText::new(format!("Toxisch: {kurz}")).color(LILA).small());
+                    }
+                } else if let Some((z, ergebnis)) = &letztes {
+                    let e = match ergebnis.as_deref() {
+                        Some("sieg") => "Letztes Spiel: Sieg",
+                        Some("niederlage") => "Letztes Spiel: Niederlage",
+                        Some("abgebrochen") => "Letztes Spiel: abgebrochen",
+                        _ => "Letztes Spiel",
+                    };
+                    ui.label(egui::RichText::new(e).color(GRAU).small());
+                    zaehler_zeile(ui, z.positiv, z.negativ, z.toxisch, z.offen);
+                } else {
+                    ui.label(egui::RichText::new("Wartet auf das nächste Spiel").color(GRAU).small());
+                }
+
+                let hinweis = if bew_status.contains("pausiert") || bew_status.contains("nicht gefunden") {
+                    Some((bew_status.as_str(), ROT))
+                } else if ocr_status.contains("Fehler") || ocr_status.contains("nicht verfügbar") {
+                    Some((ocr_status.as_str(), ROT))
+                } else if bew_status.starts_with("Bewerte") {
+                    Some((bew_status.as_str(), GRAU))
+                } else {
+                    None
+                };
+                if let Some((t, farbe)) = hinweis {
+                    let kurz: String = t.chars().take(60).collect();
+                    ui.label(egui::RichText::new(kurz).color(farbe).small());
+                }
+
+                if !im_spiel {
+                    ui.horizontal(|ui| {
+                        if ui.small_button("Statistik").clicked() {
+                            server::oeffnen(self.port);
+                        }
+                        if ui.small_button("Beenden").clicked() {
+                            if let Some(s) = &self.geteilt.lock().unwrap().aktuell {
+                                s.speichern();
+                            }
+                            std::process::exit(0);
+                        }
+                    });
+                }
+            });
+
+            // Außerhalb des Spiels lässt sich das Overlay mit der Maus verschieben.
+            let flaeche = ui.interact(antwort.response.rect, ui.scope_id().with("ziehen"), egui::Sense::drag());
+            if flaeche.drag_started() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+            }
+            let hoehe = antwort.response.rect.height() + 2.0;
+            ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(300.0, hoehe)));
+        }
+    }
+}
+
+fn zaehler_zeile(ui: &mut egui::Ui, pos: u32, neg: u32, tox: u32, offen: u32) {
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(format!("+{pos}")).color(GRUEN).size(20.0).strong());
+        ui.label(egui::RichText::new(format!("-{neg}")).color(ROT).size(20.0).strong());
+        ui.label(egui::RichText::new(format!("Tox {tox}")).color(LILA).size(20.0).strong());
+        if offen > 0 {
+            ui.label(egui::RichText::new(format!("{offen} offen")).color(GRAU).small());
+        }
+    });
+}
+
+fn letzte_toxische(s: &store::Spiel) -> Option<String> {
+    s.nachrichten.iter().rev().find(|n| n.toxisch).map(|n| n.text.clone())
+}

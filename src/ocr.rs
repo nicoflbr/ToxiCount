@@ -1,0 +1,258 @@
+//! In-Game-Chat per Texterkennung (Windows.Media.Ocr).
+//!
+//! Es wird nur ein Bildschirmausschnitt abfotografiert (GDI), kein Zugriff auf das
+//! Spiel selbst. Funktioniert im Randlos- oder Fenstermodus, nicht im exklusiven Vollbild.
+
+use crate::config::{Bereich, Config};
+use windows::Graphics::Imaging::{BitmapAlphaMode, BitmapPixelFormat, SoftwareBitmap};
+use windows::Media::Ocr::OcrEngine;
+use windows::Storage::Streams::DataWriter;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+use windows::core::HSTRING;
+
+pub struct Leser {
+    engine: OcrEngine,
+    bereich: Bereich,
+    schwelle: u8,
+    debug: bool,
+}
+
+/// Eine erkannte Chatzeile.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Zeile {
+    pub zeitstempel: String,
+    pub absender: String,
+    pub text: String,
+}
+
+impl Leser {
+    pub fn neu(cfg: &Config) -> Result<Leser, String> {
+        unsafe {
+            // WinRT braucht eine initialisierte COM-Umgebung im Thread.
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+        }
+        let engine = if cfg.ocr_sprache.trim().is_empty() {
+            OcrEngine::TryCreateFromUserProfileLanguages()
+        } else {
+            let sprache = windows::Globalization::Language::CreateLanguage(&HSTRING::from(cfg.ocr_sprache.trim()))
+                .map_err(|e| e.to_string())?;
+            OcrEngine::TryCreateFromLanguage(&sprache)
+        }
+        .map_err(|e| format!("OCR nicht verfügbar: {e}"))?;
+        Ok(Leser { engine, bereich: cfg.ocr_bereich.clone(), schwelle: cfg.ocr_schwelle, debug: cfg.ocr_debug })
+    }
+
+    /// Nimmt den Chat-Bereich auf und liefert die erkannten Chatzeilen.
+    pub fn lesen(&self) -> Result<Vec<Zeile>, String> {
+        let texte = self.lesen_roh(&self.bereich)?;
+        Ok(texte.iter().filter_map(|t| zeile_lesen(t)).collect())
+    }
+
+    /// Erkannter Text eines Bereichs, Zeile für Zeile, ohne Chat-Zerlegung.
+    pub fn lesen_roh(&self, bereich: &Bereich) -> Result<Vec<String>, String> {
+        let (b, h, pixel) = aufnehmen(bereich)?;
+        let (b2, h2, bild) = vorbereiten(b, h, &pixel, self.schwelle);
+        if self.debug {
+            let ordner = crate::config::datenordner();
+            let _ = std::fs::write(ordner.join("ocr_letztes.bmp"), bmp(b2, h2, &bild));
+        }
+        let writer = DataWriter::new().map_err(|e| e.to_string())?;
+        writer.WriteBytes(&bild).map_err(|e| e.to_string())?;
+        let puffer = writer.DetachBuffer().map_err(|e| e.to_string())?;
+        let sb = SoftwareBitmap::CreateCopyWithAlphaFromBuffer(
+            &puffer,
+            BitmapPixelFormat::Bgra8,
+            b2 as i32,
+            h2 as i32,
+            BitmapAlphaMode::Premultiplied,
+        )
+        .map_err(|e| e.to_string())?;
+        let ergebnis = self.engine.RecognizeAsync(&sb).map_err(|e| e.to_string())?.join().map_err(|e| e.to_string())?;
+        let mut texte = Vec::new();
+        for zeile in ergebnis.Lines().map_err(|e| e.to_string())? {
+            texte.push(zeile.Text().map_err(|e| e.to_string())?.to_string_lossy());
+        }
+        if self.debug {
+            let _ = std::fs::write(crate::config::datenordner().join("ocr_letztes.txt"), texte.join("\n"));
+        }
+        Ok(texte)
+    }
+
+    pub fn mit_debug(mut self) -> Self {
+        self.debug = true;
+        self
+    }
+}
+
+/// Bildschirmausschnitt als BGRA-Pixel.
+fn aufnehmen(bereich: &Bereich) -> Result<(u32, u32, Vec<u8>), String> {
+    unsafe {
+        let sw = GetSystemMetrics(SM_CXSCREEN);
+        let sh = GetSystemMetrics(SM_CYSCREEN);
+        let x = (bereich.x * sw as f32) as i32;
+        let y = (bereich.y * sh as f32) as i32;
+        let b = ((bereich.breite * sw as f32) as i32).clamp(16, sw);
+        let h = ((bereich.hoehe * sh as f32) as i32).clamp(16, sh);
+
+        let dc_schirm = GetDC(None);
+        if dc_schirm.is_invalid() {
+            return Err("GetDC fehlgeschlagen".into());
+        }
+        let dc_mem = CreateCompatibleDC(Some(dc_schirm));
+        let bmp = CreateCompatibleBitmap(dc_schirm, b, h);
+        let alt = SelectObject(dc_mem, bmp.into());
+        let ok = BitBlt(dc_mem, 0, 0, b, h, Some(dc_schirm), x, y, SRCCOPY);
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: b,
+                biHeight: -h,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut pixel = vec![0u8; (b * h * 4) as usize];
+        let zeilen = GetDIBits(dc_mem, bmp, 0, h as u32, Some(pixel.as_mut_ptr() as _), &mut info, DIB_RGB_COLORS);
+        SelectObject(dc_mem, alt);
+        let _ = DeleteObject(bmp.into());
+        let _ = DeleteDC(dc_mem);
+        ReleaseDC(None, dc_schirm);
+        ok.map_err(|e| format!("BitBlt: {e}"))?;
+        if zeilen == 0 {
+            return Err("GetDIBits fehlgeschlagen".into());
+        }
+        Ok((b as u32, h as u32, pixel))
+    }
+}
+
+/// Doppelte Größe und optional Schwellwert: helle Schrift wird schwarz auf Weiß.
+/// Die Texterkennung arbeitet mit dunkler Schrift auf hellem Grund deutlich besser.
+fn vorbereiten(b: u32, h: u32, pixel: &[u8], schwelle: u8) -> (u32, u32, Vec<u8>) {
+    let (b2, h2) = (b * 2, h * 2);
+    let mut aus = vec![0u8; (b2 * h2 * 4) as usize];
+    for y in 0..h2 {
+        for x in 0..b2 {
+            let q = (((y / 2) * b + (x / 2)) * 4) as usize;
+            let z = ((y * b2 + x) * 4) as usize;
+            let (bl, gr, rt) = (pixel[q], pixel[q + 1], pixel[q + 2]);
+            if schwelle > 0 {
+                let hell = bl.max(gr).max(rt);
+                let v = if hell >= schwelle { 0 } else { 255 };
+                aus[z] = v;
+                aus[z + 1] = v;
+                aus[z + 2] = v;
+            } else {
+                aus[z] = bl;
+                aus[z + 1] = gr;
+                aus[z + 2] = rt;
+            }
+            aus[z + 3] = 255;
+        }
+    }
+    (b2, h2, aus)
+}
+
+/// Minimale BMP-Datei zum Ansehen der Aufnahme.
+fn bmp(b: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
+    let groesse = 54 + bgra.len() as u32;
+    let mut d = Vec::with_capacity(groesse as usize);
+    d.extend_from_slice(b"BM");
+    d.extend_from_slice(&groesse.to_le_bytes());
+    d.extend_from_slice(&[0; 4]);
+    d.extend_from_slice(&54u32.to_le_bytes());
+    d.extend_from_slice(&40u32.to_le_bytes());
+    d.extend_from_slice(&(b as i32).to_le_bytes());
+    d.extend_from_slice(&(-(h as i32)).to_le_bytes());
+    d.extend_from_slice(&1u16.to_le_bytes());
+    d.extend_from_slice(&32u16.to_le_bytes());
+    d.extend_from_slice(&[0; 24]);
+    d.extend_from_slice(bgra);
+    d
+}
+
+/// Zerlegt eine OCR-Zeile wie `[12:34] [All] Name (Ahri): text`.
+/// Zeilen ohne `Absender: Text` (Kills, Systemmeldungen) werden verworfen.
+pub fn zeile_lesen(roh: &str) -> Option<Zeile> {
+    let mut rest = roh.trim();
+    let mut zeitstempel = String::new();
+    // Zeitstempel "[12:34]" (OCR liest Klammern manchmal als "(" oder "l").
+    if let Some(r) = rest.strip_prefix(['[', '(']) {
+        if let Some(ende) = r.find([']', ')']) {
+            let innen = &r[..ende];
+            if innen.len() <= 6 && innen.contains(':') && innen.chars().all(|c| c.is_ascii_digit() || c == ':' || c == ' ') {
+                zeitstempel = innen.replace(' ', "");
+                rest = r[ende + 1..].trim_start();
+            }
+        }
+    }
+    // Kanal "[All]", "[Alle]", "[Team]", "[Party]".
+    for kanal in ["[All]", "[Alle]", "[Team]", "[Party]", "(All)", "(Alle)", "(Team)"] {
+        if rest.len() >= kanal.len() && rest[..kanal.len()].eq_ignore_ascii_case(kanal) {
+            rest = rest[kanal.len()..].trim_start();
+            break;
+        }
+    }
+    let doppelpunkt = rest.find(':')?;
+    let absender = rest[..doppelpunkt].trim();
+    let text = rest[doppelpunkt + 1..].trim();
+    if absender.is_empty() || text.is_empty() || absender.chars().count() > 40 {
+        return None;
+    }
+    // Ohne Zeitstempel nur Zeilen mit "(Champion)" vor dem Doppelpunkt akzeptieren,
+    // damit Systemtexte mit Doppelpunkt nicht als Chat zählen.
+    if zeitstempel.is_empty() && !absender.ends_with(')') {
+        return None;
+    }
+    Some(Zeile { zeitstempel, absender: absender.to_string(), text: text.to_string() })
+}
+
+/// Vergleichsschlüssel: nur Kleinbuchstaben und Ziffern.
+pub fn normalisieren(s: &str) -> String {
+    s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
+}
+
+/// Ähnlichkeit 0.0 bis 1.0 (Levenshtein), um OCR-Lesefehler derselben Zeile zu erkennen.
+pub fn aehnlichkeit(a: &str, b: &str) -> f32 {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    if a.is_empty() && b.is_empty() {
+        return 1.0;
+    }
+    let mut vorher: Vec<usize> = (0..=b.len()).collect();
+    for i in 1..=a.len() {
+        let mut aktuell = vec![i; b.len() + 1];
+        for j in 1..=b.len() {
+            let kosten = if a[i - 1] == b[j - 1] { 0 } else { 1 };
+            aktuell[j] = (vorher[j] + 1).min(aktuell[j - 1] + 1).min(vorher[j - 1] + kosten);
+        }
+        vorher = aktuell;
+    }
+    1.0 - vorher[b.len()] as f32 / a.len().max(b.len()) as f32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zeilen() {
+        assert_eq!(
+            zeile_lesen("[12:34] [All] Kevin (Ahri): gg ez noobs"),
+            Some(Zeile { zeitstempel: "12:34".into(), absender: "Kevin (Ahri)".into(), text: "gg ez noobs".into() })
+        );
+        assert_eq!(zeile_lesen("Kevin (Ahri): drag 1 min").map(|z| z.text), Some("drag 1 min".into()));
+        assert_eq!(zeile_lesen("Kevin has slain Tom for first blood!"), None);
+        assert_eq!(zeile_lesen("Drache: 1:20"), None);
+        assert_eq!(zeile_lesen("[03:10] Tom (Lux): sry").map(|z| z.zeitstempel), Some("03:10".into()));
+    }
+
+    #[test]
+    fn aehnlich() {
+        assert!(aehnlichkeit("kevinahriggeznoobs", "kevlnahriggeznoobs") > 0.9);
+        assert!(aehnlichkeit("abc", "xyz") < 0.1);
+    }
+}

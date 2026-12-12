@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LoL-Chat-Auswertung</title>
+<style>
+  :root {
+    --bg: #0f1117; --karte: #181b24; --rand: #262a36; --text: #e6e8ee; --leise: #8a90a2;
+    --pos: #3fb37f; --neg: #e5534b; --neu: #6b7385; --tox: #c13cff; --akzent: #c8aa6e;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  header { padding: 18px 28px; border-bottom: 1px solid var(--rand); display: flex; align-items: baseline; gap: 16px; }
+  header h1 { margin: 0; font-size: 18px; font-weight: 600; color: var(--akzent); }
+  header span { color: var(--leise); }
+  main { padding: 22px 28px; max-width: 1200px; margin: 0 auto; }
+  h2 { font-size: 15px; font-weight: 600; margin: 28px 0 12px; }
+  .kacheln { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  .kachel { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; padding: 14px 16px; }
+  .kachel .wert { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .kachel .name { color: var(--leise); font-size: 12px; }
+  .karte { background: var(--karte); border: 1px solid var(--rand); border-radius: 8px; padding: 16px; }
+  .zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 800px) { .zwei { grid-template-columns: 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rand); }
+  th { color: var(--leise); font-weight: 500; font-size: 12px; }
+  tbody tr { cursor: pointer; }
+  tbody tr:hover { background: #1f2330; }
+  tr.aktiv { background: #232838; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .tox { color: var(--tox); } .leise { color: var(--leise); }
+  .marke { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; }
+  .sieg { background: #1c3a2c; color: var(--pos); } .niederlage { background: #3d1f1e; color: var(--neg); }
+  .abgebrochen, .unbekannt { background: #2a2e3a; color: var(--leise); } .laeuft { background: #3a3220; color: var(--akzent); }
+  .nachricht { padding: 6px 10px; border-left: 3px solid var(--neu); margin: 4px 0; background: #14171f; border-radius: 0 4px 4px 0; }
+  .nachricht.positiv { border-color: var(--pos); } .nachricht.negativ { border-color: var(--neg); }
+  .nachricht.toxisch { border-color: var(--tox); background: #24152c; }
+  .nachricht .kopf { font-size: 11px; color: var(--leise); }
+  .leer { color: var(--leise); padding: 20px; text-align: center; }
+  svg text { fill: var(--leise); font-size: 11px; }
+  .legende { display: flex; gap: 14px; font-size: 12px; color: var(--leise); margin-top: 6px; }
+  .legende i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  .balken { height: 10px; border-radius: 5px; overflow: hidden; display: flex; background: var(--rand); }
+  .balken div { height: 100%; }
+</style>
+</head>
+<body>
+<header><h1>LoL-Chat-Auswertung</h1><span id="stand"></span></header>
+<main>
+  <section>
+    <h2>Gesamt über alle Spiele</h2>
+    <div class="kacheln" id="gesamt"></div>
+  </section>
+
+  <section>
+    <h2>Verlauf je Spiel</h2>
+    <div class="karte">
+      <div id="verlauf"></div>
+      <div class="legende">
+        <span><i style="background:var(--pos)"></i>positiv</span>
+        <span><i style="background:var(--neg)"></i>negativ</span>
+        <span><i style="background:var(--tox)"></i>davon toxisch</span>
+        <span><i style="background:var(--akzent)"></i>Anteil positiv (gleitend über 5 Spiele)</span>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Stimmung und Ergebnis</h2>
+    <div class="zwei" id="vergleich"></div>
+  </section>
+
+  <section>
+    <h2>Spiele</h2>
+    <div class="zwei">
+      <div class="karte" style="padding:0">
+        <table>
+          <thead><tr><th>Datum</th><th>Ergebnis</th><th>Champion</th><th class="pos">+</th><th class="neg">&minus;</th><th class="tox">Tox</th></tr></thead>
+          <tbody id="liste"></tbody>
+        </table>
+      </div>
+      <div class="karte" id="detail"><div class="leer">Spiel in der Liste anklicken</div></div>
+    </div>
+  </section>
+</main>
+<script>
+let daten = { spiele: [], laufend: null };
+let auswahl = null;
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const datum = ms => new Date(ms).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const uhr = ms => new Date(ms).toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+const quelleText = { champselect: "Champ Select", ingame: "Im Spiel", postgame: "Nach dem Spiel" };
+
+function zaehlen(spiel) {
+  const z = { positiv: 0, negativ: 0, neutral: 0, toxisch: 0, offen: 0 };
+  for (const n of spiel.nachrichten) {
+    if (n.bewertung) z[n.bewertung]++; else z.offen++;
+    if (n.toxisch) z.toxisch++;
+  }
+  return z;
+}
+
+function ergebnisMarke(spiel) {
+  if (spiel.id === daten.laufend) return '<span class="marke laeuft">läuft</span>';
+  const e = spiel.ergebnis || "unbekannt";
+  const text = { sieg: "Sieg", niederlage: "Niederlage", abgebrochen: "abgebrochen", unbekannt: "unbekannt" }[e] || e;
+  return `<span class="marke ${e}">${text}</span>`;
+}
+
+function gesamt() {
+  const echte = daten.spiele.filter(s => s.ergebnis !== "abgebrochen");
+  const s = { positiv: 0, negativ: 0, neutral: 0, toxisch: 0, offen: 0 };
+  for (const sp of echte) { const z = zaehlen(sp); for (const k in s) s[k] += z[k]; }
+  const bewertet = s.positiv + s.negativ;
+  const anteil = bewertet ? Math.round(100 * s.positiv / bewertet) : null;
+  const kachel = (wert, name, klasse = "") => `<div class="kachel"><div class="wert ${klasse}">${wert}</div><div class="name">${name}</div></div>`;
+  document.getElementById("gesamt").innerHTML =
+    kachel(echte.length, "Spiele") +
+    kachel(s.positiv, "positive Nachrichten", "pos") +
+    kachel(s.negativ, "negative Nachrichten", "neg") +
+    kachel(s.toxisch, "davon toxisch", "tox") +
+    kachel(anteil === null ? "-" : anteil + " %", "Anteil positiv (ohne neutral)") +
+    kachel(s.neutral, "neutral (Infos, Absprachen)", "leise") +
+    (s.offen ? kachel(s.offen, "noch nicht bewertet", "leise") : "");
+}
+
+function verlauf() {
+  const sp = daten.spiele.filter(s => s.ergebnis !== "abgebrochen").slice(-40);
+  const el = document.getElementById("verlauf");
+  if (!sp.length) { el.innerHTML = '<div class="leer">Noch keine Spiele aufgezeichnet</div>'; return; }
+  const B = 1100, H = 220, L = 34, U = 24, O = 10;
+  const zs = sp.map(zaehlen);
+  const max = Math.max(4, ...zs.map(z => Math.max(z.positiv, z.negativ)));
+  const schritt = (B - L) / sp.length, bw = Math.max(3, Math.min(14, schritt / 2 - 2));
+  const y = v => O + (H - O - U) * (1 - v / max);
+  let svg = `<svg viewBox="0 0 ${B} ${H}" width="100%" role="img" aria-label="Positive und negative Nachrichten je Spiel">`;
+  for (let i = 0; i <= 4; i++) {
+    const v = Math.round(max * i / 4);
+    svg += `<line x1="${L}" x2="${B}" y1="${y(v)}" y2="${y(v)}" stroke="#262a36"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  const punkte = [];
+  zs.forEach((z, i) => {
+    const x = L + i * schritt + schritt / 2;
+    svg += `<rect x="${x - bw - 1}" y="${y(z.positiv)}" width="${bw}" height="${y(0) - y(z.positiv)}" fill="var(--pos)" rx="2"><title>${datum(sp[i].start_ms)}: ${z.positiv} positiv</title></rect>`;
+    svg += `<rect x="${x + 1}" y="${y(z.negativ)}" width="${bw}" height="${y(0) - y(z.negativ)}" fill="var(--neg)" rx="2"><title>${datum(sp[i].start_ms)}: ${z.negativ} negativ, ${z.toxisch} toxisch</title></rect>`;
+    if (z.toxisch) svg += `<rect x="${x + 1}" y="${y(Math.min(z.toxisch, z.negativ))}" width="${bw}" height="${y(0) - y(Math.min(z.toxisch, z.negativ))}" fill="var(--tox)" rx="2"/>`;
+    const e = sp[i].ergebnis;
+    if (e === "sieg" || e === "niederlage") svg += `<text x="${x}" y="${H - 6}" text-anchor="middle" fill="${e === "sieg" ? "var(--pos)" : "var(--neg)"}">${e === "sieg" ? "S" : "N"}</text>`;
+    const fenster = zs.slice(Math.max(0, i - 4), i + 1);
+    const p = fenster.reduce((a, b) => a + b.positiv, 0), n = fenster.reduce((a, b) => a + b.negativ, 0);
+    if (p + n) punkte.push([x, O + (H - O - U) * (1 - p / (p + n))]);
+  });
+  if (punkte.length > 1) svg += `<polyline points="${punkte.map(p => p.join(",")).join(" ")}" fill="none" stroke="var(--akzent)" stroke-width="2"/>`;
+  svg += `<text x="${B}" y="${O + 4}" text-anchor="end">Linie: 100 % oben, 0 % unten · S = Sieg, N = Niederlage</text></svg>`;
+  el.innerHTML = svg;
+}
+
+function vergleich() {
+  const gruppe = name => {
+    const sp = daten.spiele.filter(s => s.ergebnis === name);
+    const s = { positiv: 0, negativ: 0, toxisch: 0 };
+    for (const x of sp) { const z = zaehlen(x); s.positiv += z.positiv; s.negativ += z.negativ; s.toxisch += z.toxisch; }
+    return { anzahl: sp.length, ...s };
+  };
+  const karte = (titel, g) => {
+    if (!g.anzahl) return `<div class="karte"><b>${titel}</b><div class="leer">Noch keine Daten</div></div>`;
+    const pp = (g.positiv / g.anzahl).toFixed(1), nn = (g.negativ / g.anzahl).toFixed(1), tt = (g.toxisch / g.anzahl).toFixed(1);
+    const sum = g.positiv + g.negativ || 1;
+    return `<div class="karte"><b>${titel}</b> <span class="leise">(${g.anzahl} Spiele)</span>
+      <p>Pro Spiel im Schnitt: <span class="pos">${pp} positiv</span>, <span class="neg">${nn} negativ</span>, <span class="tox">${tt} toxisch</span></p>
+      <div class="balken"><div style="width:${100 * g.positiv / sum}%;background:var(--pos)"></div><div style="width:${100 * g.negativ / sum}%;background:var(--neg)"></div></div></div>`;
+  };
+  document.getElementById("vergleich").innerHTML = karte("Siege", gruppe("sieg")) + karte("Niederlagen", gruppe("niederlage"));
+}
+
+function liste() {
+  const sp = [...daten.spiele].reverse();
+  document.getElementById("liste").innerHTML = sp.length ? sp.map(s => {
+    const z = zaehlen(s);
+    return `<tr data-id="${esc(s.id)}" class="${s.id === auswahl ? "aktiv" : ""}"><td>${datum(s.start_ms)}</td><td>${ergebnisMarke(s)}</td><td>${esc(s.champion) || '<span class="leise">-</span>'}</td><td class="pos">${z.positiv}</td><td class="neg">${z.negativ}</td><td class="tox">${z.toxisch || ""}</td></tr>`;
+  }).join("") : '<tr><td colspan="6" class="leer">Noch keine Spiele</td></tr>';
+  document.querySelectorAll("#liste tr[data-id]").forEach(tr => tr.onclick = () => { auswahl = tr.dataset.id; zeichnen(); });
+}
+
+function detail() {
+  const el = document.getElementById("detail");
+  const s = daten.spiele.find(x => x.id === auswahl);
+  if (!s) { el.innerHTML = '<div class="leer">Spiel in der Liste anklicken</div>'; return; }
+  const z = zaehlen(s);
+  const toxisch = s.nachrichten.filter(n => n.toxisch);
+  let html = `<b>${datum(s.start_ms)}</b> ${ergebnisMarke(s)} ${esc(s.champion)}
+    <p><span class="pos">${z.positiv} positiv</span> · <span class="neg">${z.negativ} negativ</span> · <span class="tox">${z.toxisch} toxisch</span> · <span class="leise">${z.neutral} neutral${z.offen ? ", " + z.offen + " offen" : ""}</span></p>`;
+  if (toxisch.length) {
+    html += `<h2 class="tox" style="margin-top:8px">Toxische Nachrichten</h2>` + toxisch.map(nachricht).join("");
+    html += `<h2>Alle Nachrichten</h2>`;
+  }
+  html += s.nachrichten.length ? s.nachrichten.map(nachricht).join("") : '<div class="leer">Keine Nachrichten</div>';
+  el.innerHTML = html;
+}
+
+function nachricht(n) {
+  const klasse = n.toxisch ? "toxisch" : (n.bewertung || "");
+  const bew = n.bewertung ? { positiv: "positiv", negativ: "negativ", neutral: "neutral" }[n.bewertung] : "offen";
+  return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxisch" : ""}</div>${esc(n.text)}</div>`;
+}
+
+function zeichnen() { gesamt(); verlauf(); vergleich(); liste(); detail(); }
+
+async function laden() {
+  try {
+    const r = await fetch("/api/daten");
+    daten = await r.json();
+    if (!auswahl && daten.spiele.length) auswahl = daten.laufend || daten.spiele[daten.spiele.length - 1].id;
+    document.getElementById("stand").textContent = "Stand " + new Date().toLocaleTimeString("de-DE") + (daten.laufend ? " · Spiel läuft" : "");
+    zeichnen();
+  } catch (e) {
+    document.getElementById("stand").textContent = "Tool nicht erreichbar, läuft lol-chat.exe?";
+  }
+}
+laden();
+setInterval(laden, 5000);
+</script>
+</body>
+</html>

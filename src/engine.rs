@@ -1,0 +1,330 @@
+//! Ablaufsteuerung: Spielphasen aus dem Client, Nachrichten sammeln, OCR, Bewertung.
+
+use crate::claude;
+use crate::config::{log, Config};
+use crate::lcu::{self, Lcu};
+use crate::ocr;
+use crate::store::{self, Bewertung, Spiel};
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+#[derive(Default)]
+pub struct Zustand {
+    pub client_verbunden: bool,
+    /// Rohe Phase aus dem Client, z. B. "InProgress".
+    pub phase: String,
+    pub ocr_soll: bool,
+    pub ocr_status: String,
+    pub bewertung_status: String,
+    pub aktuell: Option<Spiel>,
+    pub letztes: Option<Spiel>,
+}
+
+pub type Geteilt = Arc<Mutex<Zustand>>;
+
+pub fn phase_text(phase: &str) -> &'static str {
+    match phase {
+        "" => "Client nicht gestartet",
+        "None" => "Client offen",
+        "Lobby" => "Lobby",
+        "Matchmaking" => "Suche läuft",
+        "ReadyCheck" => "Match gefunden",
+        "ChampSelect" => "Champ Select",
+        "GameStart" | "InProgress" | "Reconnect" => "Im Spiel",
+        "WaitingForStats" | "PreEndOfGame" => "Spielende",
+        "EndOfGame" => "Nach dem Spiel",
+        _ => "Client offen",
+    }
+}
+
+fn ist_ingame(phase: &str) -> bool {
+    matches!(phase, "GameStart" | "InProgress" | "Reconnect")
+}
+
+fn gehoert_zum_spiel(phase: &str) -> bool {
+    matches!(
+        phase,
+        "ChampSelect" | "GameStart" | "InProgress" | "Reconnect" | "WaitingForStats" | "PreEndOfGame" | "EndOfGame"
+    )
+}
+
+/// Schließt das laufende Spiel ab und merkt es als "letztes".
+fn abschliessen(z: &mut Zustand, war_ingame: bool) {
+    let Some(mut spiel) = z.aktuell.take() else { return };
+    spiel.ende_ms = Some(chrono::Local::now().timestamp_millis());
+    if !war_ingame {
+        spiel.ergebnis = Some("abgebrochen".into());
+        if spiel.nachrichten.is_empty() {
+            spiel.loeschen();
+            return;
+        }
+    }
+    spiel.speichern();
+    log(&format!("Spiel {} abgeschlossen: {:?}, {} Nachrichten", spiel.id, spiel.ergebnis, spiel.nachrichten.len()));
+    z.letztes = Some(spiel);
+}
+
+/// Hauptschleife für den Client: Phasen und Client-Chat. Läuft im eigenen Thread.
+pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
+    let mut lcu: Option<Lcu> = None;
+    let mut eigene_id = String::new();
+    let mut war_ingame = false;
+    let mut ergebnis_geholt = false;
+    loop {
+        std::thread::sleep(Duration::from_millis(1500));
+        if lcu.is_none() {
+            if let Some(ordner) = lcu::league_ordner(&cfg.league_ordner) {
+                lcu = Lcu::verbinden(&ordner);
+                if let Some(l) = &lcu {
+                    eigene_id = l.eigene_id().unwrap_or_default();
+                    log("Mit dem League-Client verbunden");
+                }
+            }
+        }
+        let phase = lcu.as_ref().and_then(|l| l.phase());
+        let Some(phase) = phase else {
+            if lcu.is_some() {
+                log("Verbindung zum Client verloren");
+            }
+            lcu = None;
+            let mut z = geteilt.lock().unwrap();
+            z.client_verbunden = false;
+            z.ocr_soll = false;
+            z.phase.clear();
+            continue;
+        };
+        let l = lcu.as_ref().unwrap();
+
+        // Ergebnis außerhalb der Sperre holen (Netzwerk).
+        let ergebnis = if phase == "EndOfGame" && !ergebnis_geholt { l.ergebnis() } else { None };
+        let nachrichten = if gehoert_zum_spiel(&phase) { l.spiel_nachrichten(&eigene_id) } else { Vec::new() };
+
+        let mut z = geteilt.lock().unwrap();
+        z.client_verbunden = true;
+        z.phase = phase.clone();
+
+        // Neues Champ Select nach einem fertigen Spiel: altes abschließen.
+        if phase == "ChampSelect" && z.aktuell.as_ref().map(|s| s.ergebnis.is_some()).unwrap_or(false) {
+            abschliessen(&mut z, true);
+        }
+        if gehoert_zum_spiel(&phase) {
+            if z.aktuell.is_none() {
+                z.aktuell = Some(Spiel::neu());
+                war_ingame = false;
+                ergebnis_geholt = false;
+                log("Neues Spiel begonnen");
+            }
+            if ist_ingame(&phase) {
+                war_ingame = true;
+            }
+        } else if z.aktuell.is_some() {
+            abschliessen(&mut z, war_ingame);
+        }
+        z.ocr_soll = ist_ingame(&phase);
+
+        let Some(spiel) = z.aktuell.as_mut() else { continue };
+        let mut geaendert = false;
+        if let Some((sieg, champ, id)) = ergebnis {
+            spiel.ergebnis = Some(if sieg { "sieg" } else { "niederlage" }.into());
+            spiel.champion = champ;
+            spiel.spiel_id = id;
+            ergebnis_geholt = true;
+            geaendert = true;
+        }
+        for n in nachrichten {
+            // Alte Post-Game-Chats früherer Spiele ignorieren.
+            if n.zeit_ms < spiel.start_ms - 120_000 || spiel.hat_schluessel(&n.id) {
+                continue;
+            }
+            let absender = if n.eigene { "Ich".to_string() } else { String::new() };
+            spiel.hinzufuegen(n.id, n.zeit_ms, n.quelle, absender, n.text, n.eigene);
+            geaendert = true;
+        }
+        if geaendert {
+            spiel.speichern();
+        }
+    }
+}
+
+/// Liest im Spiel regelmäßig den Chat-Bereich per Texterkennung.
+pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
+    if !cfg.ocr_aktiv {
+        geteilt.lock().unwrap().ocr_status = "OCR aus".into();
+        return;
+    }
+    let leser = match ocr::Leser::neu(&cfg) {
+        Ok(l) => l,
+        Err(e) => {
+            log(&e);
+            geteilt.lock().unwrap().ocr_status = e;
+            return;
+        }
+    };
+    let mut fehler_gemeldet = false;
+    loop {
+        std::thread::sleep(Duration::from_millis(cfg.ocr_intervall_ms.max(300)));
+        if !geteilt.lock().unwrap().ocr_soll {
+            geteilt.lock().unwrap().ocr_status = "OCR bereit".into();
+            continue;
+        }
+        let zeilen = match leser.lesen() {
+            Ok(z) => {
+                fehler_gemeldet = false;
+                z
+            }
+            Err(e) => {
+                if !fehler_gemeldet {
+                    log(&format!("OCR-Fehler: {e}"));
+                    fehler_gemeldet = true;
+                }
+                geteilt.lock().unwrap().ocr_status = format!("OCR-Fehler: {e}");
+                continue;
+            }
+        };
+        let mut z = geteilt.lock().unwrap();
+        z.ocr_status = "OCR liest mit".into();
+        let Some(spiel) = z.aktuell.as_mut() else { continue };
+        let mut geaendert = false;
+        for zeile in zeilen {
+            if ist_bekannt(spiel, &zeile) {
+                continue;
+            }
+            let schluessel = format!(
+                "ocr|{}|{}",
+                zeile.zeitstempel,
+                ocr::normalisieren(&format!("{}{}", zeile.absender, zeile.text))
+            );
+            let jetzt = chrono::Local::now().timestamp_millis();
+            spiel.hinzufuegen(schluessel, jetzt, "ingame", zeile.absender, zeile.text, false);
+            geaendert = true;
+        }
+        if geaendert {
+            spiel.speichern();
+        }
+    }
+}
+
+/// Dieselbe Chatzeile bleibt einige Sekunden sichtbar und wird mehrfach erkannt,
+/// teils mit kleinen Lesefehlern. Ähnliche Zeilen mit gleichem Zeitstempel gelten als bekannt.
+fn ist_bekannt(spiel: &Spiel, zeile: &ocr::Zeile) -> bool {
+    let neu = ocr::normalisieren(&format!("{}{}", zeile.absender, zeile.text));
+    spiel
+        .nachrichten
+        .iter()
+        .rev()
+        .filter(|n| n.quelle == "ingame")
+        .take(80)
+        .any(|n| {
+            let mut teile = n.schluessel.splitn(3, '|');
+            let _ = teile.next();
+            let zeit = teile.next().unwrap_or("");
+            let text = teile.next().unwrap_or("");
+            zeit == zeile.zeitstempel && ocr::aehnlichkeit(text, &neu) >= 0.8
+        })
+}
+
+/// Bewertet offene Nachrichten gebündelt per Claude CLI.
+pub fn bewertung_schleife(cfg: Config, geteilt: Geteilt) {
+    let Some(cli) = claude::finden(&cfg.claude_pfad) else {
+        let t = "Claude CLI nicht gefunden (claude_pfad in config.json setzen)".to_string();
+        log(&t);
+        geteilt.lock().unwrap().bewertung_status = t;
+        return;
+    };
+    log(&format!("Claude CLI: {}", cli.display()));
+    geteilt.lock().unwrap().bewertung_status = "Bewertung bereit".into();
+    let mut versuche: HashMap<(String, u64), u32> = HashMap::new();
+    let mut pause_bis = Instant::now();
+    let mut letzte_archivpruefung = Instant::now() - Duration::from_secs(3600);
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if Instant::now() < pause_bis {
+            continue;
+        }
+        // 1. Offene Nachrichten aus laufendem und letztem Spiel.
+        let (mut auftrag, mut aus_archiv): (Vec<(String, u64, claude::Eingabe)>, Option<Spiel>) = (Vec::new(), None);
+        {
+            let z = geteilt.lock().unwrap();
+            for spiel in z.aktuell.iter().chain(z.letztes.iter()) {
+                for n in spiel.nachrichten.iter().filter(|n| n.bewertung.is_none()) {
+                    if auftrag.len() < 25 {
+                        auftrag.push((spiel.id.clone(), n.uid, claude::Eingabe { quelle: n.quelle.clone(), text: n.text.clone() }));
+                    }
+                }
+            }
+        }
+        // 2. Sonst gespeicherte Spiele mit offenen Nachrichten (z. B. nach einem CLI-Fehler).
+        if auftrag.is_empty() && letzte_archivpruefung.elapsed() > Duration::from_secs(60) {
+            letzte_archivpruefung = Instant::now();
+            let (aktuell_id, letztes_id) = {
+                let z = geteilt.lock().unwrap();
+                (z.aktuell.as_ref().map(|s| s.id.clone()), z.letztes.as_ref().map(|s| s.id.clone()))
+            };
+            if let Some(spiel) = store::alle_spiele().into_iter().find(|s| {
+                s.zaehler().offen > 0 && Some(&s.id) != aktuell_id.as_ref() && Some(&s.id) != letztes_id.as_ref()
+            }) {
+                for n in spiel.nachrichten.iter().filter(|n| n.bewertung.is_none()).take(25) {
+                    auftrag.push((spiel.id.clone(), n.uid, claude::Eingabe { quelle: n.quelle.clone(), text: n.text.clone() }));
+                }
+                aus_archiv = Some(spiel);
+            }
+        }
+        if auftrag.is_empty() {
+            continue;
+        }
+
+        geteilt.lock().unwrap().bewertung_status = format!("Bewerte {} Nachrichten …", auftrag.len());
+        let eingaben: Vec<claude::Eingabe> =
+            auftrag.iter().map(|(_, _, e)| claude::Eingabe { quelle: e.quelle.clone(), text: e.text.clone() }).collect();
+        let ergebnis = claude::bewerten(&cli, &cfg.claude_modell, &eingaben);
+        let ergebnisse = match ergebnis {
+            Ok(e) => e,
+            Err(e) => {
+                log(&format!("Bewertung fehlgeschlagen: {e}"));
+                geteilt.lock().unwrap().bewertung_status = format!("Bewertung pausiert: {e}");
+                pause_bis = Instant::now() + Duration::from_secs(30);
+                continue;
+            }
+        };
+
+        let anwenden = |spiel: &mut Spiel, versuche: &mut HashMap<(String, u64), u32>| {
+            let mut geaendert = false;
+            for ((sid, uid, _), erg) in auftrag.iter().zip(ergebnisse.iter()) {
+                if *sid != spiel.id {
+                    continue;
+                }
+                let Some(n) = spiel.nachrichten.iter_mut().find(|n| n.uid == *uid) else { continue };
+                match erg {
+                    Some(e) => {
+                        n.bewertung = Some(e.bewertung);
+                        n.toxisch = e.toxisch;
+                        geaendert = true;
+                    }
+                    None => {
+                        // Nach drei Versuchen ohne Antwort als neutral werten, sonst hängt die Schlange.
+                        let v = versuche.entry((sid.clone(), *uid)).or_insert(0);
+                        *v += 1;
+                        if *v >= 3 {
+                            n.bewertung = Some(Bewertung::Neutral);
+                            geaendert = true;
+                        }
+                    }
+                }
+            }
+            if geaendert {
+                spiel.speichern();
+            }
+        };
+        if let Some(mut spiel) = aus_archiv {
+            anwenden(&mut spiel, &mut versuche);
+        } else {
+            let mut z = geteilt.lock().unwrap();
+            let z = &mut *z;
+            for spiel in z.aktuell.iter_mut().chain(z.letztes.iter_mut()) {
+                anwenden(spiel, &mut versuche);
+            }
+        }
+        geteilt.lock().unwrap().bewertung_status = "Bewertung bereit".into();
+    }
+}

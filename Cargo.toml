@@ -1,0 +1,37 @@
+[package]
+name = "lol-chat-auswertung"
+version = "0.1.0"
+edition = "2024"
+description = "Wertet den League-of-Legends-Chat live und nach dem Spiel aus (positiv, negativ, toxisch)."
+
+[[bin]]
+name = "lol-chat"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.23.1"
+chrono = "0.4.46"
+eframe = { version = "0.38.0", default-features = false, features = ["glow", "default_fonts"] }
+native-tls = "0.2.18"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+tiny_http = "0.12.0"
+windows = { version = "0.101.0", features = [
+    "Media_Ocr",
+    "Graphics_Imaging",
+    "Storage_Streams",
+    "Foundation",
+    "Foundation_Collections",
+    "Globalization",
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_UI_HiDpi",
+    "Win32_System_Com",
+    "Win32_System_Threading",
+] }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
