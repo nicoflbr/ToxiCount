@@ -78,11 +78,12 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                 Ok(l) => match l.mit_debug().lesen_roh(&bereich) {
                     Ok(zeilen) => {
                         aus += &format!("{} Zeilen erkannt (Bild: ocr_letztes.bmp)\n", zeilen.len());
-                        for z in zeilen {
-                            let chat = ocr::zeile_lesen(&z)
-                                .map(|c| format!("  => Chat: [{}] {} : {}", c.zeitstempel, c.absender, c.text))
-                                .unwrap_or_default();
-                            aus += &format!("{z}{chat}\n");
+                        for z in &zeilen {
+                            aus += &format!("{z}\n");
+                        }
+                        aus += "\nErkannte Chat-Nachrichten:\n";
+                        for c in ocr::zeilen_lesen(&zeilen) {
+                            aus += &format!("  [{}] {} : {}\n", c.zeitstempel, c.absender, c.text);
                         }
                     }
                     Err(e) => aus += &format!("Fehler: {e}\n"),

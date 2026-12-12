@@ -46,7 +46,7 @@ impl Leser {
     /// Nimmt den Chat-Bereich auf und liefert die erkannten Chatzeilen.
     pub fn lesen(&self) -> Result<Vec<Zeile>, String> {
         let texte = self.lesen_roh(&self.bereich)?;
-        Ok(texte.iter().filter_map(|t| zeile_lesen(t)).collect())
+        Ok(zeilen_lesen(&texte))
     }
 
     /// Erkannter Text eines Bereichs, Zeile für Zeile, ohne Chat-Zerlegung.
@@ -174,9 +174,50 @@ fn bmp(b: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
     d
 }
 
-/// Zerlegt eine OCR-Zeile wie `[12:34] [All] Name (Ahri): text`.
-/// Zeilen ohne `Absender: Text` (Kills, Systemmeldungen) werden verworfen.
+/// Zerlegt eine einzelne OCR-Zeile mit Text, z. B. `[12:34] [All] Name (Ahri): text`.
 pub fn zeile_lesen(roh: &str) -> Option<Zeile> {
+    kopf_lesen(roh).filter(|z| !z.text.is_empty())
+}
+
+/// Setzt die OCR-Zeilen eines Bildes zu Chat-Nachrichten zusammen.
+/// Die Texterkennung liest Absender und Nachricht oft als zwei Zeilen
+/// (`[Team] Name (Ahri):` und darunter `gg`), lange Nachrichten brechen um.
+/// Folgezeilen ohne eigenen Absender werden daher an die Nachricht davor gehängt.
+pub fn zeilen_lesen(roh: &[String]) -> Vec<Zeile> {
+    let mut aus = Vec::new();
+    let mut i = 0;
+    while i < roh.len() {
+        let Some(mut z) = kopf_lesen(&roh[i]) else {
+            i += 1;
+            continue;
+        };
+        let mut j = i + 1;
+        while j < roh.len() && ist_folgezeile(&roh[j]) {
+            let t = roh[j].trim();
+            if !z.text.is_empty() {
+                z.text.push(' ');
+            }
+            z.text.push_str(t);
+            j += 1;
+        }
+        if !z.text.is_empty() {
+            aus.push(z);
+        }
+        i = j;
+    }
+    aus
+}
+
+/// Eine Fortsetzung hat keinen eigenen Absender und sieht nicht nach Systemmeldung aus
+/// (Kills enthalten "(Champion)", Hinweise wie "AFK Warning:" einen Doppelpunkt).
+fn ist_folgezeile(zeile: &str) -> bool {
+    let t = zeile.trim();
+    !t.is_empty() && kopf_lesen(t).is_none() && !t.starts_with('[') && !t.contains('(') && !t.contains(':')
+}
+
+/// Erkennt den Kopf einer Chatzeile (Zeitstempel, Kanal, Absender). Der Text darf leer sein.
+/// Zeilen ohne Absender (Kills, Systemmeldungen) liefern `None`.
+fn kopf_lesen(roh: &str) -> Option<Zeile> {
     let mut rest = roh.trim();
     let mut zeitstempel = String::new();
     // Zeitstempel "[12:34]" (OCR liest Klammern manchmal als "(" oder "l").
@@ -190,24 +231,54 @@ pub fn zeile_lesen(roh: &str) -> Option<Zeile> {
         }
     }
     // Kanal "[All]", "[Alle]", "[Team]", "[Party]".
+    let mut kanal_da = false;
     for kanal in ["[All]", "[Alle]", "[Team]", "[Party]", "(All)", "(Alle)", "(Team)"] {
-        if rest.len() >= kanal.len() && rest[..kanal.len()].eq_ignore_ascii_case(kanal) {
+        if rest.get(..kanal.len()).map(|k| k.eq_ignore_ascii_case(kanal)).unwrap_or(false) {
             rest = rest[kanal.len()..].trim_start();
+            kanal_da = true;
             break;
         }
     }
     let doppelpunkt = rest.find(':')?;
     let absender = rest[..doppelpunkt].trim();
     let text = rest[doppelpunkt + 1..].trim();
-    if absender.is_empty() || text.is_empty() || absender.chars().count() > 40 {
+    if absender.is_empty() || absender.chars().count() > 40 {
         return None;
     }
-    // Ohne Zeitstempel nur Zeilen mit "(Champion)" vor dem Doppelpunkt akzeptieren,
-    // damit Systemtexte mit Doppelpunkt nicht als Chat zählen.
-    if zeitstempel.is_empty() && !absender.ends_with(')') {
+    // Nur Zeilen mit "(Champion)" vor dem Doppelpunkt, Zeitstempel oder Kanal akzeptieren,
+    // damit Systemtexte mit Doppelpunkt ("AFK Warning: ...") nicht als Chat zählen.
+    if zeitstempel.is_empty() && !kanal_da && !absender.ends_with(')') {
         return None;
     }
     Some(Zeile { zeitstempel, absender: absender.to_string(), text: text.to_string() })
+}
+
+/// Gleiche Chatzeile trotz kleiner Lesefehler (der Absender wird oft verstümmelt gelesen).
+pub fn gleiche_zeile(a: &Zeile, b: &Zeile) -> bool {
+    aehnlichkeit(&normalisieren(&a.text), &normalisieren(&b.text)) >= 0.8
+        && aehnlichkeit(&normalisieren(&a.absender), &normalisieren(&b.absender)) >= 0.5
+}
+
+/// Ab welchem Index im neuen Bild die Zeilen neu sind.
+///
+/// Der Chat ist eine Liste, die unten wächst und oben ausblendet. Gesucht wird die
+/// Stelle im neuen Bild, an der das Ende des vorigen Bildes am besten passt
+/// (längste Übereinstimmung, bei Gleichstand die früheste). Alles danach ist neu.
+/// So zählen auch zwei gleiche Nachrichten hintereinander ("you", "you") doppelt.
+/// `None`: keine Überlappung gefunden.
+pub fn neu_ab(vorher: &[Zeile], jetzt: &[Zeile]) -> Option<usize> {
+    if vorher.is_empty() {
+        return Some(0);
+    }
+    let mut beste: Option<(usize, usize)> = None; // (Länge, Ende)
+    for ende in 0..jetzt.len() {
+        let laenge = (ende + 1).min(vorher.len());
+        let passt = (0..laenge).all(|t| gleiche_zeile(&vorher[vorher.len() - 1 - t], &jetzt[ende - t]));
+        if passt && beste.map(|(l, _)| laenge > l).unwrap_or(true) {
+            beste = Some((laenge, ende));
+        }
+    }
+    beste.map(|(_, ende)| ende + 1)
 }
 
 /// Vergleichsschlüssel: nur Kleinbuchstaben und Ziffern.
@@ -248,6 +319,52 @@ mod tests {
         assert_eq!(zeile_lesen("Kevin has slain Tom for first blood!"), None);
         assert_eq!(zeile_lesen("Drache: 1:20"), None);
         assert_eq!(zeile_lesen("[03:10] Tom (Lux): sry").map(|z| z.zeitstempel), Some("03:10".into()));
+    }
+
+    /// Echte OCR-Ausgabe aus einem Custom Game am 2026-12-12.
+    #[test]
+    fn zweizeilig_aus_dem_spiel() {
+        let roh: Vec<String> = [
+            "Type {help for a list of commands",
+            "AFK Warning: You must become active and participate in the game or you will be marked",
+            "[Team] Shaclowns (Akshan):",
+            "you",
+            "[Team] Shaclown kshan):",
+            "you",
+            "[Team] Shaclowns (Akshan): gg",
+            "Kevin (Ahri): das ist eine lange Nachricht die",
+            "umbricht",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let z = zeilen_lesen(&roh);
+        let texte: Vec<&str> = z.iter().map(|z| z.text.as_str()).collect();
+        assert_eq!(texte, ["you", "you", "gg", "das ist eine lange Nachricht die umbricht"]);
+    }
+
+    fn z(absender: &str, text: &str) -> Zeile {
+        Zeile { zeitstempel: String::new(), absender: absender.into(), text: text.into() }
+    }
+
+    #[test]
+    fn neue_zeilen_erkennen() {
+        let a = z("Shaclowns (Akshan)", "you");
+        let a_verlesen = z("Shaclown kshan)", "you");
+        let b = z("Shaclowns (Akshan)", "gg");
+        let c = z("Kevin (Ahri)", "drag 1 min");
+        // Zweites "you" ist neu, nicht doppelt.
+        assert_eq!(neu_ab(&[a.clone()], &[a.clone(), a_verlesen.clone()]), Some(1));
+        // Normales Weiterscrollen.
+        assert_eq!(neu_ab(&[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone(), c.clone()]), Some(2));
+        // Nichts Neues, Lesefehler im Absender.
+        assert_eq!(neu_ab(&[a.clone(), b.clone()], &[a_verlesen.clone(), b.clone()]), Some(2));
+        // Oben ausgeblendet.
+        assert_eq!(neu_ab(&[a.clone(), b.clone(), c.clone()], &[c.clone()]), Some(1));
+        // Chat war ganz weg, neue Nachricht allein.
+        assert_eq!(neu_ab(&[a.clone(), b.clone()], &[c.clone()]), None);
+        // Chat wieder geöffnet mit älterem Verlauf davor.
+        assert_eq!(neu_ab(&[b.clone(), c.clone()], &[a.clone(), a.clone(), b.clone(), c.clone()]), Some(4));
     }
 
     #[test]

@@ -162,6 +162,8 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
         }
     };
     let mut fehler_gemeldet = false;
+    let mut vorher: Vec<ocr::Zeile> = Vec::new();
+    let mut vorher_spiel = String::new();
     loop {
         std::thread::sleep(Duration::from_millis(cfg.ocr_intervall_ms.max(300)));
         if !geteilt.lock().unwrap().ocr_soll {
@@ -185,43 +187,45 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
         let mut z = geteilt.lock().unwrap();
         z.ocr_status = "OCR liest mit".into();
         let Some(spiel) = z.aktuell.as_mut() else { continue };
-        let mut geaendert = false;
-        for zeile in zeilen {
-            if ist_bekannt(spiel, &zeile) {
-                continue;
-            }
+        if spiel.id != vorher_spiel {
+            vorher_spiel = spiel.id.clone();
+            vorher.clear();
+        }
+        // Chat ausgeblendet: letzten Stand behalten, damit er beim Wiedererscheinen passt.
+        if zeilen.is_empty() {
+            continue;
+        }
+        let neue: Vec<ocr::Zeile> = match ocr::neu_ab(&vorher, &zeilen) {
+            Some(ab) => zeilen[ab..].to_vec(),
+            // Keine Überlappung (Chat war weg): nur Zeilen übernehmen, die nicht kürzlich schon da waren.
+            None => zeilen.iter().filter(|zl| !kuerzlich_gesehen(spiel, zl)).cloned().collect(),
+        };
+        vorher = zeilen;
+        for zeile in &neue {
             let schluessel = format!(
                 "ocr|{}|{}",
                 zeile.zeitstempel,
                 ocr::normalisieren(&format!("{}{}", zeile.absender, zeile.text))
             );
             let jetzt = chrono::Local::now().timestamp_millis();
-            spiel.hinzufuegen(schluessel, jetzt, "ingame", zeile.absender, zeile.text, false);
-            geaendert = true;
+            spiel.hinzufuegen(schluessel, jetzt, "ingame", zeile.absender.clone(), zeile.text.clone(), false);
         }
-        if geaendert {
+        if !neue.is_empty() {
             spiel.speichern();
         }
     }
 }
 
-/// Dieselbe Chatzeile bleibt einige Sekunden sichtbar und wird mehrfach erkannt,
-/// teils mit kleinen Lesefehlern. Ähnliche Zeilen mit gleichem Zeitstempel gelten als bekannt.
-fn ist_bekannt(spiel: &Spiel, zeile: &ocr::Zeile) -> bool {
-    let neu = ocr::normalisieren(&format!("{}{}", zeile.absender, zeile.text));
+/// Rückfall, wenn das neue Bild nicht an das vorige anschließt: gleiche Zeile unter den
+/// letzten 30 Nachrichten aus dem Spiel.
+fn kuerzlich_gesehen(spiel: &Spiel, zeile: &ocr::Zeile) -> bool {
     spiel
         .nachrichten
         .iter()
         .rev()
         .filter(|n| n.quelle == "ingame")
-        .take(80)
-        .any(|n| {
-            let mut teile = n.schluessel.splitn(3, '|');
-            let _ = teile.next();
-            let zeit = teile.next().unwrap_or("");
-            let text = teile.next().unwrap_or("");
-            zeit == zeile.zeitstempel && ocr::aehnlichkeit(text, &neu) >= 0.8
-        })
+        .take(30)
+        .any(|n| ocr::gleiche_zeile(&ocr::Zeile { zeitstempel: String::new(), absender: n.absender.clone(), text: n.text.clone() }, zeile))
 }
 
 /// Bewertet offene Nachrichten gebündelt per Claude CLI.
