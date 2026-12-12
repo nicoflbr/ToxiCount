@@ -12,12 +12,12 @@ const BADGE_TIERS = [["Bronze", "#cd7f32", "#6b3f17"], ["Silver", "#c9ced6", "#5
 function badgeStand(spiele) {
   const st = { beleidigungen: 0, positiv: 0, spiele: 0, saubere: 0 };
   for (const s of spiele) {
-    let tox = 0, pos = 0, offen = 0;
-    for (const n of s.nachrichten) { if (n.toxisch) tox++; if (n.bewertung === "positiv") pos++; if (!n.bewertung) offen++; }
+    let tox = 0, pos = 0, offen = 0, bewertet = 0;
+    for (const n of s.nachrichten) { if (n.toxisch) tox++; if (n.bewertung === "positiv") pos++; if (!n.bewertung) offen++; else bewertet++; }
     st.beleidigungen += tox; st.positiv += pos;
     if (s.ergebnis === "abgebrochen") continue;
     st.spiele++;
-    if (s.ende_ms && tox === 0 && offen === 0) st.saubere++;
+    if (s.ende_ms && tox === 0 && offen === 0 && bewertet > 0) st.saubere++;
   }
   return st;
 }

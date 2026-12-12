@@ -1,6 +1,7 @@
 //! PNG-Export: rendert die Karten-Seite der Statistik mit Edge im Headless-Modus.
 
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,12 @@ pub fn gueltige_id(id: &str) -> bool {
 }
 
 /// Erzeugt ein PNG im Story-Format 1080 x 1920 (Instagram). `abfrage` ist "spiel=<id>" oder "gesamt=1".
+/// Edge mit demselben Profilordner darf nur einmal gleichzeitig laufen, sonst
+/// gibt die zweite Instanz an die erste ab und erzeugt kein Bild.
+static RENDERN: Mutex<()> = Mutex::new(());
+
 pub fn erzeugen(port: u16, abfrage: &str, ziel: &Path) -> Result<(), String> {
+    let _sperre = RENDERN.lock().unwrap_or_else(|e| e.into_inner());
     let edge = crate::server::edge_pfad().ok_or("Microsoft Edge not found")?;
     let profil = std::env::temp_dir().join("toxicount-edge");
     let _ = std::fs::remove_file(ziel);

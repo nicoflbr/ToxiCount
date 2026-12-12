@@ -31,6 +31,13 @@ fn parameter<'a>(abfrage: &'a str, name: &str) -> Option<&'a str> {
 }
 
 fn bearbeiten(anfrage: tiny_http::Request, geteilt: &Geteilt, port: u16) {
+    // Nur Anfragen an die eigene Adresse beantworten (Schutz vor DNS-Rebinding fremder Webseiten).
+    let host = anfrage.headers().iter().find(|h| h.field.equiv("Host")).map(|h| h.value.as_str().to_ascii_lowercase());
+    let erlaubt = [format!("127.0.0.1:{port}"), format!("localhost:{port}")];
+    if !host.map(|h| erlaubt.contains(&h)).unwrap_or(false) {
+        let _ = anfrage.respond(tiny_http::Response::from_string("forbidden").with_status_code(403));
+        return;
+    }
     let url = anfrage.url().to_string();
     let (pfad, abfrage) = url.split_once('?').unwrap_or((url.as_str(), ""));
     let spiel = parameter(abfrage, "spiel").filter(|id| bild::gueltige_id(id)).map(str::to_string);

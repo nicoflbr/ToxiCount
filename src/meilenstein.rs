@@ -57,6 +57,18 @@ pub fn gueltige_kennung(k: &str) -> bool {
     }
 }
 
+impl Stand {
+    /// Feldweises Maximum (Höchststand).
+    pub fn max(&self, o: &Stand) -> Stand {
+        Stand {
+            beleidigungen: self.beleidigungen.max(o.beleidigungen),
+            positiv: self.positiv.max(o.positiv),
+            spiele: self.spiele.max(o.spiele),
+            saubere: self.saubere.max(o.saubere),
+        }
+    }
+}
+
 pub fn stand(spiele: &[Spiel]) -> Stand {
     let mut st = Stand::default();
     for s in spiele {
@@ -67,7 +79,8 @@ pub fn stand(spiele: &[Spiel]) -> Stand {
             continue;
         }
         st.spiele += 1;
-        if s.ende_ms.is_some() && z.toxisch == 0 && z.offen == 0 {
+        // Sauber: abgeschlossen, alles bewertet, mindestens eine Nachricht gelesen, nichts Toxisches.
+        if s.ende_ms.is_some() && z.toxisch == 0 && z.offen == 0 && z.positiv + z.negativ + z.neutral > 0 {
             st.saubere += 1;
         }
     }
@@ -104,6 +117,10 @@ mod tests {
         let texte: Vec<String> = neu_erreicht(&a, &b).iter().map(|b| b.text()).collect();
         assert_eq!(texte, ["10 insults collected", "20 insults collected", "1 game tracked"]);
         assert!(neu_erreicht(&b, &b).is_empty());
+        // Kurzer Rückgang und Wiederanstieg: mit Höchststand kein zweites Badge.
+        let delle = Stand { beleidigungen: 19, ..b };
+        let hoch = b.max(&delle);
+        assert!(neu_erreicht(&hoch, &b).is_empty());
     }
 
     #[test]

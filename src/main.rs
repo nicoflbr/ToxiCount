@@ -378,7 +378,12 @@ fn waechter(cfg: &config::Config) {
     let adresse = std::net::SocketAddr::from(([127, 0, 0, 1], cfg.port));
     loop {
         std::thread::sleep(Duration::from_secs(5));
-        let league = lcu::league_ordner(&cfg.league_ordner).map(|o| o.join("lockfile").is_file()).unwrap_or(false);
+        // Ein lockfile allein reicht nicht (bleibt nach einem Absturz liegen): der Port darin muss antworten.
+        let league = lcu::league_ordner(&cfg.league_ordner)
+            .and_then(|o| std::fs::read_to_string(o.join("lockfile")).ok())
+            .and_then(|s| s.split(':').nth(2).and_then(|p| p.trim().parse::<u16>().ok()))
+            .map(|p| std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], p)), Duration::from_millis(500)).is_ok())
+            .unwrap_or(false);
         if !league {
             continue;
         }

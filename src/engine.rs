@@ -42,12 +42,13 @@ pub fn alle_spiele_aktuell(geteilt: &Geteilt) -> Vec<Spiel> {
 
 /// Prüft alle 10 Sekunden, ob neue Badges erreicht wurden: Hinweis im Overlay und Badge-Bild.
 pub fn meilenstein_schleife(port: u16, geteilt: Geteilt) {
+    // Höchststand merken: Zahlen können kurz sinken (Nachbessern, Neubewertung), ein Badge zählt nur einmal.
     let mut vorher = crate::meilenstein::stand(&alle_spiele_aktuell(&geteilt));
     loop {
         std::thread::sleep(Duration::from_secs(10));
         let jetzt = crate::meilenstein::stand(&alle_spiele_aktuell(&geteilt));
         let neu = crate::meilenstein::neu_erreicht(&vorher, &jetzt);
-        vorher = jetzt;
+        vorher = vorher.max(&jetzt);
         if neu.is_empty() {
             continue;
         }
@@ -134,8 +135,29 @@ fn bilder_nach_spielende(port: u16, geteilt: Geteilt, id: String) {
     });
 }
 
+/// Ohne Aktivität seit dieser Zeit gilt ein offenes Spiel als verwaist.
+const VERWAIST_MS: i64 = 20 * 60 * 1000;
+
+fn letzte_aktivitaet(s: &Spiel) -> i64 {
+    s.nachrichten.iter().map(|n| n.zeit_ms).max().unwrap_or(0).max(s.start_ms)
+}
+
+/// Schließt verwaiste offene Spiele früherer Sitzungen (z. B. nach einem Absturz).
+fn verwaiste_schliessen() {
+    let jetzt = chrono::Local::now().timestamp_millis();
+    for mut s in store::alle_spiele() {
+        if s.ende_ms.is_none() && letzte_aktivitaet(&s) < jetzt - VERWAIST_MS {
+            s.ende_ms = Some(letzte_aktivitaet(&s));
+            s.speichern();
+            log(&format!("Closed stale open game {}", s.id));
+        }
+    }
+}
+
 /// Hauptschleife für den Client: Phasen und Client-Chat. Läuft im eigenen Thread.
 pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
+    verwaiste_schliessen();
+    let mut letzte_phase = String::new();
     let mut lcu: Option<Lcu> = None;
     let mut eigene_id = String::new();
     let mut war_ingame = false;
@@ -162,6 +184,14 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
             lcu = None;
             let seit = *getrennt_seit.get_or_insert_with(Instant::now);
             let mut z = geteilt.lock().unwrap();
+            // Client nach dem Spiel geschlossen (oder lange weg): Spiel trotzdem abschließen.
+            let nach_spiel = matches!(letzte_phase.as_str(), "WaitingForStats" | "PreEndOfGame" | "EndOfGame");
+            if z.aktuell.is_some() && (nach_spiel || seit.elapsed() > Duration::from_secs(600)) {
+                if let Some(id) = abschliessen(&mut z, war_ingame) {
+                    bilder_nach_spielende(cfg.port, geteilt.clone(), id);
+                }
+                letzte_phase.clear();
+            }
             if auto && z.aktuell.is_none() && seit.elapsed() > Duration::from_secs(180) {
                 log("League client closed, quitting (autostart)");
                 std::process::exit(0);
@@ -173,6 +203,7 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
         };
         let l = lcu.as_ref().unwrap();
         getrennt_seit = None;
+        letzte_phase = phase.clone();
 
         // Ergebnis außerhalb der Sperre holen (Netzwerk).
         let ergebnis = if phase == "EndOfGame" && !ergebnis_geholt { l.ergebnis() } else { None };
@@ -190,12 +221,12 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
         }
         if gehoert_zum_spiel(&phase) {
             if z.aktuell.is_none() {
-                // Tool während eines Spiels neu gestartet: offenes Spiel der letzten 3 Stunden fortsetzen.
+                // Tool während eines Spiels neu gestartet: offenes Spiel mit frischer Aktivität fortsetzen.
                 let jetzt = chrono::Local::now().timestamp_millis();
                 let offen = store::alle_spiele()
                     .into_iter()
                     .rev()
-                    .find(|s| s.ende_ms.is_none() && s.start_ms > jetzt - 3 * 3600 * 1000);
+                    .find(|s| s.ende_ms.is_none() && letzte_aktivitaet(s) > jetzt - VERWAIST_MS);
                 war_ingame = offen.is_some() && phase != "ChampSelect";
                 ergebnis_geholt = false;
                 match offen {

@@ -113,7 +113,10 @@ pub fn bewerten(cli: &PathBuf, modell: &str, nachrichten: &[Eingabe]) -> Result<
     let _ = std::fs::create_dir_all(&arbeitsordner);
 
     let mut cmd = Command::new(cli);
+    // Chattexte stammen von Fremden: die CLI bekommt keine Werkzeuge, keine MCP-Server und
+    // keine Benutzereinstellungen (Hooks, Freigaben), damit eingeschleuste Anweisungen nichts ausführen.
     cmd.args(["-p", "--model", modell, "--output-format", "text", "--max-turns", "1"])
+        .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])
         .current_dir(&arbeitsordner)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
