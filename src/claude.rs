@@ -63,7 +63,7 @@ Fuer jede Nachricht:\n\
 - s = \"neu\": reine Information oder Absprache (\"drag 1 min\", \"mid mia\", \"ok\", Pick-Absprachen, Timer).\n\
 - t = true nur bei toxischem Verhalten: Beleidigung, Rassismus, Sexismus, Drohung, Wunsch zu Schaden, gezieltes Niedermachen einer Person. Sonst false.\n\
 - [censored] steht fuer ein Schimpfwort, das der Filter des Spiels ausgeblendet hat. Nachrichten wie \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" sind Beleidigungen: s = \"neg\", t = true. Zeichensalat mitten im Satz kann ebenfalls ein gefiltertes Schimpfwort sein.\n\
-- e: nur wenn t = true und die Nachricht nicht auf Englisch ist: sinngemaesse englische Uebersetzung (kurz, Schimpfwoerter ausgeschrieben, ohne Erklaerung). Sonst e weglassen.\n\
+- e: nur wenn t = true und die Nachricht nicht auf Englisch ist: sinngemaesse englische Uebersetzung (kurz, ohne Erklaerung). Englische Nachrichten mit [censored] gelten als Englisch: kein e. Sonst e weglassen.\n\
 Antworte ausschliesslich mit einem JSON-Array, ein Eintrag pro Nachricht, ohne weiteren Text:\n\
 [{\"i\":0,\"s\":\"neu\",\"t\":false},{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}]\n\nNachrichten:\n",
     );
