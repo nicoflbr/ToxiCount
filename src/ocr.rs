@@ -294,9 +294,14 @@ fn lesereihenfolge(mut zeilen: Vec<OcrZeile>) -> Vec<OcrZeile> {
 pub const ZENSIERT: &str = "[censored]";
 
 /// Typische Teile von Systemmeldungen im Chat (Kills, Objekte, Hinweise).
-const SYSTEMTEXTE: [&str; 14] = [
+const SYSTEMTEXTE: &[&str] = &[
     "has slain", "has been slain", "has crushed", "destroyed", "first blood", "executed", "shutdown",
     "participate in the game", "afk", "has left", "reconnected", "hat getötet", "zerstört", "ausgeführt",
+    // Team- und Serienmeldungen
+    "scored an ace", "team has", "killing spree", "rampage", "unstoppable", "dominating", "godlike",
+    "legendary", "double kill", "triple kill", "quadra kill", "penta kill", "has taken", "turret plating",
+    "minions have spawned", "welcome to summoner", "voted to surrender", "surrender vote", "has disconnected",
+    "is respawning", "has been killed",
 ];
 
 /// Eine Fortsetzung hat keinen eigenen Absender und sieht nicht nach Systemmeldung aus
@@ -570,6 +575,21 @@ mod tests {
         ]);
         let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
         assert_eq!(texte, ["gg"]);
+    }
+
+    #[test]
+    fn ace_meldung_nicht_anhaengen() {
+        // Aufnahme aus dem Spiel: Absender verschluckt, darunter die Ace-Meldung.
+        let o = |t: &str, x: f32, y: f32, h: f32| OcrZeile { text: t.into(), x, y, h };
+        let roh = lesereihenfolge(vec![
+            o("[Team] Shaclowns (Akshan): are you smurfing?", 172.0, 316.0, 34.0),
+            o("Ally team has scored an ace!", 172.0, 360.0, 36.0),
+            o("[Team] Shaclowns (Akshan): gg", 172.0, 404.0, 34.0),
+            o("Shaclowns (Akshan): smurf?", 172.0, 448.0, 34.0),
+            o("Ally team has scored an ace!", 172.0, 480.0, 26.0),
+        ]);
+        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
+        assert_eq!(texte, ["are you smurfing?", "gg", "smurf?"]);
     }
 
     #[test]
