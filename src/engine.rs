@@ -176,6 +176,7 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
         }
     };
     let mut fehler_gemeldet = false;
+    let mut kandidaten_vorher: Vec<ocr::Zeile> = Vec::new();
     loop {
         std::thread::sleep(Duration::from_millis(cfg.ocr_intervall_ms.max(300)));
         if !geteilt.lock().unwrap().ocr_soll {
@@ -208,7 +209,9 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
             .filter(|n| n.quelle == "ingame")
             .map(|n| ocr::Zeile { zeitstempel: String::new(), absender: n.absender.clone(), text: n.text.clone() })
             .collect();
-        let neue = ocr::neue_zeilen(&gespeichert, &zeilen);
+        let kandidaten = ocr::neue_zeilen(&gespeichert, &zeilen);
+        let neue = ocr::bestaetigte(&kandidaten_vorher, &kandidaten);
+        kandidaten_vorher = kandidaten;
         for zeile in &neue {
             let schluessel = format!(
                 "ocr|{}|{}",

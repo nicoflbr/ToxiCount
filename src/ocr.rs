@@ -89,9 +89,22 @@ impl Leser {
             }
             texte.push(OcrZeile { text, x, y, h });
         }
+        let texte = lesereihenfolge(texte);
         if self.debug {
             let inhalt: Vec<String> = texte.iter().map(|z| format!("{:>5.0} {:>5.0} {:>3.0}  {}", z.x, z.y, z.h, z.text)).collect();
-            let _ = std::fs::write(crate::config::datenordner().join("ocr_letztes.txt"), inhalt.join("\n"));
+            let ordner = crate::config::datenordner();
+            let _ = std::fs::write(ordner.join("ocr_letztes.txt"), inhalt.join("\n"));
+            // Verlauf aller nicht leeren Aufnahmen zum Nachvollziehen.
+            if !inhalt.is_empty() {
+                use std::io::Write;
+                let pfad = ordner.join("ocr_verlauf.txt");
+                if std::fs::metadata(&pfad).map(|m| m.len() > 2_000_000).unwrap_or(false) {
+                    let _ = std::fs::remove_file(&pfad);
+                }
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(pfad) {
+                    let _ = writeln!(f, "=== {}\n{}", chrono::Local::now().format("%H:%M:%S%.3f"), inhalt.join("\n"));
+                }
+            }
         }
         Ok(texte)
     }
@@ -239,11 +252,40 @@ pub fn zeilen_lesen(roh: &[OcrZeile]) -> Vec<Zeile> {
     aus
 }
 
+/// Sortiert die Zeilen von oben nach unten und innerhalb einer Bildzeile von links
+/// nach rechts. Die Texterkennung liefert sie nicht immer in dieser Reihenfolge.
+fn lesereihenfolge(mut zeilen: Vec<OcrZeile>) -> Vec<OcrZeile> {
+    zeilen.sort_by(|a, b| a.y.total_cmp(&b.y));
+    let mut reihe = 0usize;
+    let mut reihe_y = f32::MIN;
+    let mut mit_reihe: Vec<(usize, OcrZeile)> = Vec::with_capacity(zeilen.len());
+    for z in zeilen {
+        if z.y - reihe_y > 0.5 * z.h.max(1.0) {
+            reihe += 1;
+            reihe_y = z.y;
+        }
+        mit_reihe.push((reihe, z));
+    }
+    mit_reihe.sort_by(|(ra, a), (rb, b)| ra.cmp(rb).then(a.x.total_cmp(&b.x)));
+    mit_reihe.into_iter().map(|(_, z)| z).collect()
+}
+
+/// Typische Teile von Systemmeldungen im Chat (Kills, Objekte, Hinweise).
+const SYSTEMTEXTE: [&str; 14] = [
+    "has slain", "has been slain", "has crushed", "destroyed", "first blood", "executed", "shutdown",
+    "participate in the game", "afk", "has left", "reconnected", "hat getötet", "zerstört", "ausgeführt",
+];
+
 /// Eine Fortsetzung hat keinen eigenen Absender und sieht nicht nach Systemmeldung aus
 /// (Kills enthalten "(Champion)", Hinweise wie "AFK Warning:" einen Doppelpunkt).
 fn ist_folgezeile(zeile: &str) -> bool {
     let t = zeile.trim();
-    !t.is_empty() && kopf_lesen(t).is_none() && !t.starts_with('[') && !t.contains('(') && !t.contains(':')
+    let klein = t.to_lowercase();
+    !t.is_empty()
+        && kopf_lesen(t).is_none()
+        && !t.starts_with('[')
+        && !t.contains(['(', ')', ':'])
+        && !SYSTEMTEXTE.iter().any(|s| klein.contains(s))
 }
 
 /// Erkennt den Kopf einer Chatzeile (Zeitstempel, Kanal, Absender). Der Text darf leer sein.
@@ -311,6 +353,22 @@ pub fn neue_zeilen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Vec<Zeile> {
     neu
 }
 
+/// Neue Zeilen zählen erst, wenn sie auch im vorigen Bild schon neu waren.
+/// Das filtert einmalige Lesefehler heraus, kostet aber eine Aufnahme Verzögerung.
+pub fn bestaetigte(kandidaten_vorher: &[Zeile], neue: &[Zeile]) -> Vec<Zeile> {
+    let mut frei = vec![true; kandidaten_vorher.len()];
+    neue.iter()
+        .filter(|n| match (0..kandidaten_vorher.len()).find(|&i| frei[i] && gleiche_zeile(&kandidaten_vorher[i], n)) {
+            Some(i) => {
+                frei[i] = false;
+                true
+            }
+            None => false,
+        })
+        .cloned()
+        .collect()
+}
+
 /// Vergleichsschlüssel: nur Kleinbuchstaben und Ziffern.
 pub fn normalisieren(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
@@ -370,6 +428,30 @@ mod tests {
         let z = zeilen_lesen(&roh);
         let texte: Vec<&str> = z.iter().map(|z| z.text.as_str()).collect();
         assert_eq!(texte, ["you", "you", "gg", "das ist eine lange Nachricht die umbricht"]);
+    }
+
+    /// Falsche Reihenfolge und Systemtexte aus dem Spiel am 2026-12-12.
+    #[test]
+    fn systemtexte_nicht_anhaengen() {
+        let o = |t: &str, x: f32, reihe: f32| OcrZeile { text: t.into(), x, y: reihe * 24.0, h: 20.0 };
+        let roh = lesereihenfolge(vec![
+            o("[Team] Shaclowns (Akshan): gg", 0.0, 2.0),
+            o("AFK Warning: You must become active", 0.0, 0.0),
+            o("and participate in the game or you will be marked", 0.0, 1.0),
+            o("ShaclowßAk5han) has crushed the Eye of the", 0.0, 3.0),
+            o("Herald", 0.0, 4.0),
+        ]);
+        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
+        assert_eq!(texte, ["gg"]);
+    }
+
+    #[test]
+    fn erst_im_zweiten_bild_zaehlen() {
+        let a = z("Kevin (Ahri)", "gg");
+        let muell = z("Kevin (Ahri)", "gq and partic");
+        assert!(bestaetigte(&[], &[a.clone()]).is_empty());
+        assert_eq!(bestaetigte(&[a.clone()], &[a.clone()]).len(), 1);
+        assert!(bestaetigte(&[muell], &[a.clone()]).is_empty());
     }
 
     /// Verschluckte Kopfzeile: das verwaiste "you" darf nicht an die Nachricht davor.
