@@ -99,7 +99,7 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
     let mut war_ingame = false;
     let mut ergebnis_geholt = false;
     // Vom Autostart gestartet: beenden, wenn der League-Client eine Weile geschlossen ist.
-    let auto = std::env::var("LOLCHAT_AUTO").is_ok();
+    let auto = std::env::var("TOXICOUNT_AUTO").is_ok();
     let mut getrennt_seit: Option<Instant> = None;
     loop {
         std::thread::sleep(Duration::from_millis(1500));

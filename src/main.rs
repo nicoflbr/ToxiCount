@@ -1,4 +1,4 @@
-//! LoL-Chat-Auswertung: zählt positive, negative und toxische Chat-Nachrichten in
+//! ToxiCount: zählt positive, negative und toxische Chat-Nachrichten in
 //! League of Legends. Live-Overlay, Auswertung nach jedem Spiel, Gesamtstatistik.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -373,7 +373,7 @@ fn waechter(cfg: &config::Config) {
             continue;
         }
         config::log("League client detected, starting ToxiCount");
-        let _ = std::process::Command::new(&exe).env("LOLCHAT_AUTO", "1").spawn();
+        let _ = std::process::Command::new(&exe).env("TOXICOUNT_AUTO", "1").spawn();
         std::thread::sleep(Duration::from_secs(30));
     }
 }

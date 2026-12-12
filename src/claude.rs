@@ -109,7 +109,7 @@ pub fn bewerten(cli: &PathBuf, modell: &str, nachrichten: &[Eingabe]) -> Result<
         return Ok(Vec::new());
     }
     // Eigener leerer Arbeitsordner, damit keine Projektdateien (CLAUDE.md) mitgeladen werden.
-    let arbeitsordner = std::env::temp_dir().join("lol-chat-auswertung");
+    let arbeitsordner = std::env::temp_dir().join("toxicount");
     let _ = std::fs::create_dir_all(&arbeitsordner);
 
     let mut cmd = Command::new(cli);

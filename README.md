@@ -24,13 +24,13 @@ Then restart the tool. If rating fails, messages stay pending and are rated late
 ## Usage
 - Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
 - **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
-- Data and settings: `Documents\LoL-Chat-Auswertung` (`config.json`, `spiele\*.json`, `log.txt`).
+- Data and settings: `Documents\ToxiCount` (`config.json`, `spiele\*.json`, `log.txt`).
 
 ## Autostart with League
-Run once: `toxicount.exe --install-autostart`. This copies the program to `Documents\LoL-Chat-Auswertung\programm` and adds a watcher to Windows autostart. The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
+Run once: `toxicount.exe --install-autostart`. This copies the program to `Documents\ToxiCount\programm` and adds a watcher to Windows autostart. The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
 
 ## Images
-After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\LoL-Chat-Auswertung\bilder`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
+After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\bilder`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
 
 ## Check modes (result in `pruefung.txt` in the data folder)
 | Command | Checks |

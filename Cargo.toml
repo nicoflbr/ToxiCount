@@ -1,5 +1,5 @@
 [package]
-name = "lol-chat-auswertung"
+name = "toxicount"
 version = "0.1.0"
 edition = "2024"
 description = "Wertet den League-of-Legends-Chat live und nach dem Spiel aus (positiv, negativ, toxisch)."

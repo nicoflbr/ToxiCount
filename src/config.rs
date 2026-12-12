@@ -1,7 +1,7 @@
 //! Einstellungen und Datenordner.
 //!
 //! Die Konfiguration liegt als `config.json` im Datenordner
-//! (`Dokumente\LoL-Chat-Auswertung`). Fehlt sie, wird sie mit Standardwerten angelegt.
+//! (`Dokumente\ToxiCount`). Fehlt sie, wird sie mit Standardwerten angelegt.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -62,13 +62,19 @@ impl Default for Config {
     }
 }
 
-/// `Dokumente\LoL-Chat-Auswertung`, Unterordner `spiele` wird mit angelegt.
+/// `Dokumente\ToxiCount`, Unterordner `spiele` wird mit angelegt.
+/// Ein Datenordner unter dem alten Namen `LoL-Chat-Auswertung` wird einmalig umbenannt.
 pub fn datenordner() -> PathBuf {
-    if let Ok(p) = std::env::var("LOLCHAT_DATEN") {
+    if let Ok(p) = std::env::var("TOXICOUNT_DATEN") {
         return PathBuf::from(p);
     }
-    let home = std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into());
-    PathBuf::from(home).join("Documents").join("LoL-Chat-Auswertung")
+    let dokumente = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_else(|_| ".".into())).join("Documents");
+    let ordner = dokumente.join("ToxiCount");
+    let alt = dokumente.join("LoL-Chat-Auswertung");
+    if !ordner.exists() && alt.is_dir() {
+        let _ = std::fs::rename(&alt, &ordner);
+    }
+    ordner
 }
 
 pub fn laden() -> Config {
