@@ -93,7 +93,7 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
         }
         // Bewertet Beispielnachrichten über die Claude CLI.
         "--claude-test" => {
-            let beispiele = ["gg wp, gut gespielt", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!"];
+            let beispiele = ["gg wp, gut gespielt", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [zensiert] yourself"];
             let eingaben: Vec<claude::Eingabe> =
                 beispiele.iter().map(|t| claude::Eingabe { quelle: "ingame".into(), text: t.to_string() }).collect();
             match claude::finden(&cfg.claude_pfad) {

@@ -241,6 +241,12 @@ pub fn zeilen_lesen(roh: &[OcrZeile]) -> Vec<Zeile> {
             if !z.text.is_empty() {
                 z.text.push(' ');
             }
+            // Ein Bruch innerhalb derselben Bildzeile entsteht durch eine Lücke: Der
+            // Schimpfwortfilter von League blendet das Wort aus ("go ____ yourself").
+            if gleiche_reihe {
+                z.text.push_str(ZENSIERT);
+                z.text.push(' ');
+            }
             z.text.push_str(t);
             j += 1;
         }
@@ -269,6 +275,9 @@ fn lesereihenfolge(mut zeilen: Vec<OcrZeile>) -> Vec<OcrZeile> {
     mit_reihe.sort_by(|(ra, a), (rb, b)| ra.cmp(rb).then(a.x.total_cmp(&b.x)));
     mit_reihe.into_iter().map(|(_, z)| z).collect()
 }
+
+/// Platzhalter für ein vom Spiel ausgeblendetes Wort.
+pub const ZENSIERT: &str = "[zensiert]";
 
 /// Typische Teile von Systemmeldungen im Chat (Kills, Objekte, Hinweise).
 const SYSTEMTEXTE: [&str; 14] = [
@@ -427,7 +436,21 @@ mod tests {
         ];
         let z = zeilen_lesen(&roh);
         let texte: Vec<&str> = z.iter().map(|z| z.text.as_str()).collect();
-        assert_eq!(texte, ["you", "you", "gg", "das ist eine lange Nachricht die umbricht"]);
+        assert_eq!(texte, ["[zensiert] you", "[zensiert] you", "gg", "das ist eine lange Nachricht die umbricht"]);
+    }
+
+    /// "go fuck yourself" mit Schimpfwortfilter, echte Lage aus dem Spiel.
+    #[test]
+    fn zensiertes_wort() {
+        let o = |t: &str, x: f32, y: f32| OcrZeile { text: t.into(), x, y, h: 34.0 };
+        let roh = vec![
+            o("[Team] Shaclowns (Akshan): go", 174.0, 186.0),
+            o("yoursefl", 724.0, 186.0),
+            o("[Team] Shaclowns (Akshan):", 174.0, 362.0),
+            o("yourself", 678.0, 362.0),
+        ];
+        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
+        assert_eq!(texte, ["go [zensiert] yoursefl", "[zensiert] yourself"]);
     }
 
     /// Falsche Reihenfolge und Systemtexte aus dem Spiel am 2026-12-12.
@@ -464,7 +487,7 @@ mod tests {
             o("you", 330.0, 3.0),
         ];
         let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
-        assert_eq!(texte, ["you"]);
+        assert_eq!(texte, ["[zensiert] you"]);
     }
 
     fn z(absender: &str, text: &str) -> Zeile {

@@ -58,6 +58,7 @@ Fuer jede Nachricht:\n\
 - s = \"neg\": Flame, Vorwuerfe, Spott, Sarkasmus, Druck zum Aufgeben (ff, ff15), Fragezeichen-Spam, \"gg ez\", Jammern ueber Mitspieler.\n\
 - s = \"neu\": reine Information oder Absprache (\"drag 1 min\", \"mid mia\", \"ok\", Pick-Absprachen, Timer).\n\
 - t = true nur bei toxischem Verhalten: Beleidigung, Rassismus, Sexismus, Drohung, Wunsch zu Schaden, gezieltes Niedermachen einer Person. Sonst false.\n\
+- [zensiert] steht fuer ein Schimpfwort, das der Filter des Spiels ausgeblendet hat. Nachrichten wie \"go [zensiert] yourself\", \"[zensiert] you\", \"[zensiert] yourself\" sind Beleidigungen: s = \"neg\", t = true. Zeichensalat mitten im Satz kann ebenfalls ein gefiltertes Schimpfwort sein.\n\
 Antworte ausschliesslich mit einem JSON-Array, ein Eintrag pro Nachricht, ohne weiteren Text:\n\
 [{\"i\":0,\"s\":\"neu\",\"t\":false}]\n\nNachrichten:\n",
     );
