@@ -10,10 +10,28 @@ use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
-/// A message to rate.
+/// A message to rate (or shown as context).
+#[derive(Clone, Debug, Default)]
 pub struct Input {
     pub source: String,
+    /// Sender as read from the chat, e.g. "Pyrybotm (Zed)". Empty if unknown.
+    pub sender: String,
     pub text: String,
+    /// Written by the player themself.
+    pub own: bool,
+}
+
+/// One chat line for the prompt: "[ingame] Pyrybotm (Zed): text".
+fn line(m: &Input) -> String {
+    let text: String = m.text.replace(['\n', '\r'], " ").chars().take(300).collect();
+    let sender: String = m.sender.replace(['\n', '\r', ':'], " ").chars().take(40).collect();
+    let sender = match (sender.trim(), m.own) {
+        ("", true) => "me".to_string(),
+        ("", false) => "unknown".to_string(),
+        (s, true) => format!("{s} [me]"),
+        (s, false) => s.to_string(),
+    };
+    format!("[{}] {sender}: {text}", m.source)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -51,13 +69,15 @@ pub fn find(configured: &str) -> Option<PathBuf> {
     candidates.pop().map(|(_, p)| p)
 }
 
-pub fn prompt(messages: &[Input]) -> String {
+/// `context`: the messages just before, only to understand tone and sarcasm, not rated.
+pub fn prompt(context: &[Input], messages: &[Input]) -> String {
     let mut p = String::from(
         "You rate chat messages from League of Legends. The texts may be in any language and may contain \
 gaming slang or text recognition errors.\n\
 For each message:\n\
 - s = \"pos\": friendly, praising, encouraging, a sincere gg/wp, an apology.\n\
 - s = \"neg\": flaming, blaming, mocking, obvious sarcasm, pressure to surrender (ff, ff15), question mark spam, \"gg ez\", complaining about teammates.\n\
+- Each line shows channel, sender (player name and champion) and text. Use the earlier messages and who talks to whom to understand the tone.\n\
 - Only assume sarcasm when it is clearly recognizable: the previous messages show frustration or an argument, or there are clear signs like \"/s\", \"wow great job...\" after blaming someone, exaggerated praise with a mocking emote. Without such signs take messages literally: \"well that went really good\" is positive.\n\
 - Gaming compliments are positive even if they sound like an accusation: \"are you smurfing\", \"smurf?\", \"how are you so good\", \"stop smurfing pls\", \"youre cracked\", \"insane\". Only negative if clearly meant as a put-down (\"smurf kid ruining games\").\n\
 - s = \"neu\": plain information or coordination (\"drag 1 min\", \"mid mia\", \"ok\", pick coordination, timers).\n\
@@ -66,11 +86,17 @@ For each message:\n\
 - [censored] stands for a swear word hidden by the game's filter. Messages like \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" are insults: s = \"neg\", t = true. Garbled characters in the middle of a sentence can also be a filtered swear word. But [censored] can also be a text recognition artifact (a gap in the line): if the words around it do not form an insult, ignore [censored] and rate the rest, e.g. \"Vayne [censored] r razor\" is a ping, \"mb sry [censored] ProVenT\" is an apology.\n\
 - e: only if t = true and the message is not in English: a short English translation of its meaning, without explanation. English messages containing [censored] count as English: no e. Otherwise omit e.\n\
 Reply only with a JSON array, one entry per message, without any other text:\n\
-[{\"i\":0,\"s\":\"neu\",\"t\":false},{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}]\n\nMessages:\n",
+[{\"i\":0,\"s\":\"neu\",\"t\":false},{\"i\":1,\"s\":\"neg\",\"t\":true,\"e\":\"uninstall the game, idiot\"}]\n",
     );
+    if !context.is_empty() {
+        p.push_str("\nEarlier messages (context only, do not rate them):\n");
+        for m in context {
+            p.push_str(&format!("- {}\n", line(m)));
+        }
+    }
+    p.push_str("\nMessages to rate:\n");
     for (i, m) in messages.iter().enumerate() {
-        let text: String = m.text.replace(['\n', '\r'], " ").chars().take(300).collect();
-        p.push_str(&format!("{i} [{}]: {text}\n", m.source));
+        p.push_str(&format!("{i} {}\n", line(m)));
     }
     p
 }
@@ -134,7 +160,7 @@ fn oauth_token() -> Option<String> {
 }
 
 /// Calls the CLI. Usually takes a few seconds.
-pub fn rate(cli: &PathBuf, model: &str, messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
+pub fn rate(cli: &PathBuf, model: &str, context: &[Input], messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
     if messages.is_empty() {
         return Ok(Vec::new());
     }
@@ -170,7 +196,7 @@ pub fn rate(cli: &PathBuf, model: &str, messages: &[Input]) -> Result<Vec<Option
     let mut child = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
-        stdin.write_all(prompt(messages).as_bytes()).map_err(|e| format!("writing to CLI: {e}"))?;
+        stdin.write_all(prompt(context, messages).as_bytes()).map_err(|e| format!("writing to CLI: {e}"))?;
     }
     let mut stdout = child.stdout.take().ok_or("no stdout")?;
     let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -215,6 +241,15 @@ mod tests {
         assert_eq!(r[0], Some(Verdict { rating: Rating::Positive, toxic: false, translation: None }));
         assert_eq!(r[1], Some(Verdict { rating: Rating::Negative, toxic: true, translation: Some("you idiot".into()) }));
         assert_eq!(r[2], None);
+    }
+
+    #[test]
+    fn prompt_lines() {
+        let c = [Input { source: "ingame".into(), sender: "Stizza90 (Vayne)".into(), text: "mid top huge gap".into(), own: false }];
+        let m = [Input { source: "ingame".into(), sender: "Shaclowns (Shaco)".into(), text: "gg".into(), own: true }];
+        let p = prompt(&c, &m);
+        assert!(p.contains("- [ingame] Stizza90 (Vayne): mid top huge gap\n"));
+        assert!(p.ends_with("0 [ingame] Shaclowns (Shaco) [me]: gg\n"));
     }
 
     #[test]

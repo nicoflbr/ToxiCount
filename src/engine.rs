@@ -23,6 +23,8 @@ pub struct State {
     pub badge_notice: Option<(String, Instant)>,
     /// Set by a statistics reset, so the badge loop starts counting from zero again.
     pub badges_reset: bool,
+    /// Own Riot ID name from the client, to recognize own messages in the OCR chat.
+    pub own_name: String,
 }
 
 /// Resets the statistics: archives all games and clears the last game in memory.
@@ -220,6 +222,12 @@ pub fn client_loop(cfg: Config, shared: Shared) {
         };
         let l = lcu.as_ref().unwrap();
         disconnected_since = None;
+        if shared.lock().unwrap().own_name.is_empty() {
+            if let Some(name) = l.own_name() {
+                log(&format!("Own name: {name}"));
+                shared.lock().unwrap().own_name = name;
+            }
+        }
         last_phase = phase.clone();
 
         // Fetch the result outside the lock (network).
@@ -288,6 +296,9 @@ pub fn client_loop(cfg: Config, shared: Shared) {
     }
 }
 
+/// Window in which an equal line counts as a double reading instead of a new message.
+const DUPLICATE_MS: i64 = 20_000;
+
 /// Reads the chat region with text recognition at regular intervals during a game.
 pub fn ocr_loop(cfg: Config, shared: Shared) {
     if !cfg.ocr_enabled {
@@ -326,6 +337,7 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         };
         let mut s = shared.lock().unwrap();
         s.ocr_status = "OCR reading".into();
+        let own_name = s.own_name.clone();
         let Some(game) = s.current.as_mut() else { continue };
         if lines.is_empty() {
             continue;
@@ -338,10 +350,20 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             .map(|m| ocr::Line { timestamp: String::new(), sender: m.sender.clone(), text: m.text.clone() })
             .collect();
         let matched = ocr::match_lines(&stored, &lines);
+        // Known player names: text of the next line leaking in behind a gap often starts with one.
+        let mut senders: Vec<String> = stored.iter().map(|l| ocr::sender_name(&l.sender)).collect();
+        senders.extend(lines.iter().map(|l| ocr::sender_name(&l.sender)));
+        senders.push(ocr::normalize(&own_name));
+        senders.sort();
+        senders.dedup();
         // Take over more complete readings and have them rated again.
         let mut corrected = false;
         for (si, text) in matched.improved {
+            let text = ocr::strip_leaked_tail(&text, &senders);
             let m = &mut game.messages[index[si]];
+            if ocr::normalize(&text) == ocr::normalize(&m.text) {
+                continue;
+            }
             m.text = text;
             m.rating = None;
             m.toxic = false;
@@ -351,21 +373,45 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         let candidates = matched.new;
         let new = ocr::confirmed(&previous_candidates, &candidates);
         previous_candidates = candidates;
+        let mut added = false;
         for line in &new {
-            let key = format!("ocr|{}|{}", line.timestamp, ocr::normalize(&format!("{}{}", line.sender, line.text)));
+            let text = ocr::strip_leaked_tail(&line.text, &senders);
             let now = chrono::Local::now().timestamp_millis();
-            game.add(key, now, "ingame", line.sender.clone(), line.text.clone(), false);
+            // Safety net against double readings of the same line (chat fading, misread sender).
+            let candidate = ocr::Line { timestamp: String::new(), sender: line.sender.clone(), text: text.clone() };
+            if game.messages.iter().rev().take_while(|m| m.time_ms > now - DUPLICATE_MS).any(|m| {
+                m.source == "ingame" && ocr::duplicate(&ocr::Line { timestamp: String::new(), sender: m.sender.clone(), text: m.text.clone() }, &candidate)
+            }) {
+                continue;
+            }
+            let key = format!("ocr|{}|{}", line.timestamp, ocr::normalize(&format!("{}{}", line.sender, text)));
+            let own = ocr::is_own_sender(&line.sender, &own_name);
+            game.add(key, now, "ingame", line.sender.clone(), text.clone(), own);
+            added = true;
             // Obvious pings need no rating by Claude.
-            if ocr::is_ping(&line.text) {
+            if ocr::is_ping(&text) {
                 if let Some(m) = game.messages.last_mut() {
                     m.rating = Some(Rating::Ping);
                 }
             }
         }
-        if !new.is_empty() || corrected {
+        if added || corrected {
             game.save();
         }
     }
+}
+
+fn input(m: &store::Message) -> claude::Input {
+    claude::Input { source: m.source.clone(), sender: m.sender.clone(), text: m.text.clone(), own: m.own }
+}
+
+/// Up to 8 typed messages right before the message `uid`, as context for tone and sarcasm.
+fn context_before(game: &Game, uid: u64) -> Vec<claude::Input> {
+    let Some(pos) = game.messages.iter().position(|m| m.uid == uid) else { return Vec::new() };
+    let mut out: Vec<claude::Input> =
+        game.messages[..pos].iter().rev().filter(|m| m.rating != Some(Rating::Ping)).take(8).map(input).collect();
+    out.reverse();
+    out
 }
 
 /// Rates pending messages in batches with the Claude CLI.
@@ -388,12 +434,16 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
         }
         // 1. Pending messages from the running and the last game.
         let (mut job, mut from_archive): (Vec<(String, u64, claude::Input)>, Option<Game>) = (Vec::new(), None);
+        let mut context = Vec::new();
         {
             let s = shared.lock().unwrap();
             for game in s.current.iter().chain(s.last.iter()) {
-                for m in game.messages.iter().filter(|m| m.rating.is_none()) {
+                for m in game.messages.iter().filter(|m| m.rating.is_none() && !m.own) {
+                    if job.is_empty() {
+                        context = context_before(game, m.uid);
+                    }
                     if job.len() < 25 {
-                        job.push((game.id.clone(), m.uid, claude::Input { source: m.source.clone(), text: m.text.clone() }));
+                        job.push((game.id.clone(), m.uid, input(m)));
                     }
                 }
             }
@@ -409,8 +459,11 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                 .into_iter()
                 .find(|g| g.counts().pending > 0 && Some(&g.id) != current_id.as_ref() && Some(&g.id) != last_id.as_ref())
             {
-                for m in game.messages.iter().filter(|m| m.rating.is_none()).take(25) {
-                    job.push((game.id.clone(), m.uid, claude::Input { source: m.source.clone(), text: m.text.clone() }));
+                for m in game.messages.iter().filter(|m| m.rating.is_none() && !m.own).take(25) {
+                    if job.is_empty() {
+                        context = context_before(&game, m.uid);
+                    }
+                    job.push((game.id.clone(), m.uid, input(m)));
                 }
                 from_archive = Some(game);
             }
@@ -420,9 +473,8 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
         }
 
         shared.lock().unwrap().rating_status = format!("Rating {} messages...", job.len());
-        let inputs: Vec<claude::Input> =
-            job.iter().map(|(_, _, i)| claude::Input { source: i.source.clone(), text: i.text.clone() }).collect();
-        let verdicts = match claude::rate(&cli, &cfg.claude_model, &inputs) {
+        let inputs: Vec<claude::Input> = job.iter().map(|(_, _, i)| i.clone()).collect();
+        let verdicts = match claude::rate(&cli, &cfg.claude_model, &context, &inputs) {
             Ok(v) => v,
             Err(e) => {
                 log(&format!("Rating failed: {e}"));

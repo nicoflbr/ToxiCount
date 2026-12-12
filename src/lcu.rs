@@ -149,6 +149,16 @@ impl Lcu {
         self.get("/lol-chat/v1/me").and_then(|v| v.get("id").and_then(|x| x.as_str()).map(String::from))
     }
 
+    /// Own Riot ID name (without tag), as it appears as sender in the in-game chat.
+    pub fn own_name(&self) -> Option<String> {
+        let v = self.get("/lol-chat/v1/me")?;
+        ["gameName", "name"]
+            .iter()
+            .filter_map(|k| v.get(*k).and_then(|x| x.as_str()))
+            .map(|s| s.trim().to_string())
+            .find(|s| !s.is_empty())
+    }
+
     /// Messages from champ select and post game chats. Private chats with friends
     /// are deliberately not read.
     pub fn game_messages(&self, own_id: &str) -> Vec<ClientMessage> {

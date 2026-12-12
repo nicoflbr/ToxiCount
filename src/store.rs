@@ -113,7 +113,8 @@ impl Game {
 
     pub fn counts(&self) -> Counts {
         let mut c = Counts::default();
-        for m in &self.messages {
+        // Own messages are kept for the chat history, but never counted.
+        for m in self.messages.iter().filter(|m| !m.own) {
             match m.rating {
                 Some(Rating::Positive) => c.positive += 1,
                 Some(Rating::Negative) => c.negative += 1,

@@ -388,6 +388,47 @@ pub fn is_ping(text: &str) -> bool {
     false
 }
 
+/// Player name of a sender like "Shaclowns (Shaco)", normalized.
+pub fn sender_name(sender: &str) -> String {
+    let name = match sender.rfind('(') {
+        Some(i) if i > 0 => &sender[..i],
+        _ => sender,
+    };
+    normalize(name)
+}
+
+/// Whether an OCR sender is the player themself. Reading errors are tolerated.
+pub fn is_own_sender(sender: &str, own_name: &str) -> bool {
+    let (s, o) = (sender_name(sender), normalize(own_name));
+    if s.is_empty() || o.is_empty() {
+        return false;
+    }
+    s == o || (s.chars().count() >= 4 && similarity(&s, &o) >= 0.75)
+}
+
+/// Removes text that leaked in from the next line behind a gap: "gg [censored] COMMON",
+/// "LEAVE HIM OMG [censored] Stizza90", "mb sry [censored] Sh" (start of a sender name).
+/// A `[censored]` at the very end stays, it is usually a real filtered word.
+pub fn strip_leaked_tail(text: &str, senders: &[String]) -> String {
+    let mut t = text.trim().to_string();
+    loop {
+        let Some(i) = t.rfind(CENSORED) else { break };
+        let tail = t[i + CENSORED.len()..].trim();
+        let one_word = !tail.is_empty() && !tail.contains(char::is_whitespace);
+        let key = normalize(tail);
+        // Words that typically follow a filtered swear word are never taken for a name.
+        const OBJECTS: &[&str] = &["u", "you", "ya", "me", "it", "off", "up", "him", "her", "them", "yourself", "urself", "ur", "this", "that", "dich", "du"];
+        let leaked = one_word
+            && (key == "common"
+                || (key.chars().count() >= 2 && !OBJECTS.contains(&key.as_str()) && senders.iter().any(|s| s.len() >= 3 && (s.starts_with(&key) || key.starts_with(s.as_str())))));
+        if !leaked || t[..i].trim().is_empty() {
+            break;
+        }
+        t = t[..i].trim_end().trim_end_matches(['.', ',']).trim_end().to_string();
+    }
+    t
+}
+
 /// Text without censor placeholders, normalized.
 fn core(text: &str) -> String {
     normalize(&text.replace(CENSORED, ""))
@@ -410,6 +451,18 @@ pub fn same_line(a: &Line, b: &Line) -> bool {
         return true;
     }
     similarity(&ca, &cb) >= 0.8
+}
+
+/// A second reading of an already stored line, for the safety net shortly after storing.
+/// Short texts ("gg", "?", "ff") can really be repeated and are never treated as duplicates.
+/// Longer texts also count as duplicates when the sender was misread ("ed)" for "Pyrybotm (Zed)").
+pub fn duplicate(stored: &Line, new: &Line) -> bool {
+    let (a, b) = (core(&stored.text), core(&new.text));
+    let shorter = a.chars().count().min(b.chars().count());
+    if shorter >= 6 && same_line(stored, new) {
+        return true;
+    }
+    shorter >= 10 && similarity(&a, &b) >= 0.85
 }
 
 /// Which lines of the current image are new messages.
@@ -697,6 +750,41 @@ mod tests {
         for t in ["early gank bot if possible", "gj", "xd", "garen dont play without shaco ?", "mb sry", "flash", "go [censored] yourself", "used to be good"] {
             assert!(!is_ping(t), "{t}");
         }
+    }
+
+    #[test]
+    fn leaked_tails() {
+        let senders: Vec<String> = ["Shaclowns (Shaco)", "ListeNoire6 (Galio)", "Stizza90 (Vayne)", "you (Lux)"].iter().map(|s| sender_name(s)).collect();
+        for (raw, clean) in [
+            ("I tried to get enemy jungler [censored] COMMON", "I tried to get enemy jungler"),
+            ("LEAVE HIM OMG [censored] Stizza90", "LEAVE HIM OMG"),
+            ("mb sry [censored] Sh", "mb sry"),
+            ("Chemtech Drake - Alive [censored] ListeNoire6", "Chemtech Drake - Alive"),
+            ("focus adc [censored] . Vayne has a 700G bouncy", "focus adc [censored] . Vayne has a 700G bouncy"),
+            ("go [censored] yourself", "go [censored] yourself"),
+            ("[censored] you", "[censored] you"),
+            ("shut up [censored]", "shut up [censored]"),
+            ("[censored] COMMON", "[censored] COMMON"),
+        ] {
+            assert_eq!(strip_leaked_tail(raw, &senders), clean, "{raw}");
+        }
+    }
+
+    #[test]
+    fn duplicates() {
+        assert!(duplicate(&l("ed)", "would have done with you in it"), &l("Pyrybotm (Zed)", "would have done with you in it")));
+        assert!(duplicate(&l("ListeNoire6 (Galio)", "Vayne has a 700G bouncy"), &l("ListeNoire6 (Galio)", "Vayne has a 700G bounty")));
+        assert!(!duplicate(&l("Tomy (Twitch)", "gg"), &l("Tomy (Twitch)", "gg")));
+        assert!(!duplicate(&l("A (Lux)", "go mid now"), &l("B (Zed)", "go top now")));
+    }
+
+    #[test]
+    fn own_sender() {
+        assert!(is_own_sender("Shaclowns (Shaco)", "Shaclowns"));
+        assert!(is_own_sender("Shaclovvns (Shaco)", "Shaclowns"));
+        assert!(!is_own_sender("Stizza90 (Vayne)", "Shaclowns"));
+        assert!(!is_own_sender("Sh", "Shaclowns"));
+        assert!(!is_own_sender("Shaclowns (Shaco)", ""));
     }
 
     #[test]

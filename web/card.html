@@ -62,13 +62,13 @@ const day = ms => new Date(ms).toLocaleDateString("en-GB", { day: "2-digit", mon
 
 function count(games) {
   const c = { positive: 0, negative: 0, neutral: 0, toxic: 0, messages: 0 };
-  for (const g of games) for (const m of g.messages) { if (m.rating === "ping") continue; c.messages++; if (m.rating) c[m.rating]++; if (m.toxic) c.toxic++; }
+  for (const g of games) for (const m of g.messages) { if (m.rating === "ping" || m.own) continue; c.messages++; if (m.rating) c[m.rating]++; if (m.toxic) c.toxic++; }
   return c;
 }
 function insults(games, max) {
   const map = new Map();
   for (const g of games) for (const m of g.messages) {
-    if (!m.toxic) continue;
+    if (!m.toxic || m.own) continue;
     const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
     if (!key) continue;
     const e = map.get(key) || { text: m.text.trim(), en: m.translation, count: 0 };

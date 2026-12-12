@@ -14,10 +14,12 @@ This is a beta: expect rough edges, especially with OCR on unusual resolutions o
 - **Champ select and post game chat** through the League client's local API (read only, `lockfile` in the install folder).
 - **In-game chat** through Windows text recognition (OCR) of a screen region. No access to game memory, so no conflict with Vanguard. Borderless or windowed mode only.
 - Private chats with friends are not read.
+- Your own messages are shown in the game details but never rated or counted. In game they are recognized by your Riot ID name.
+- Double readings of the same line and text leaking in from the next line (e.g. `[censored] COMMON`) are filtered out.
 - Words hidden by League's profanity filter show up as `[censored]` and are rated as toxic. Turning the filter off gives more accurate ratings.
 
 ## Rating
-Batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag.
+Batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged.
 
 One-time setup, because the CLI has to run without an interactive login:
 ```powershell
@@ -57,6 +59,7 @@ ToxiCount serves the exported images in your local Wi-Fi (port 8772, `phone_enab
 | `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_last.bmp` |
 | `toxicount.exe --ocr-test-full` | Text recognition on the whole screen |
 | `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` and shows which messages would be counted |
+| `toxicount.exe --prompt-dump <eval.json> <prompts.json>` | Writes the exact rating prompts for a set of test cases, to compare rating models |
 
 ## Tuning OCR
 Set `ocr_region` in `config.json` (fractions of the screen size) to the chat box. `ocr_threshold` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_history.txt`) to the data folder.

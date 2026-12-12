@@ -195,13 +195,13 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 "smurf kid ruining games", "du bist so ein spast", "putain de merde t'es nul",
             ];
             let inputs: Vec<claude::Input> =
-                samples.iter().map(|t| claude::Input { source: "ingame".into(), text: t.to_string() }).collect();
+                samples.iter().map(|t| claude::Input { source: "ingame".into(), text: t.to_string(), ..Default::default() }).collect();
             match claude::find(&cfg.claude_path) {
                 None => out += "Claude CLI not found\n",
                 Some(cli) => {
                     out += &format!("CLI: {}\n", cli.display());
                     let start = std::time::Instant::now();
-                    match claude::rate(&cli, &cfg.claude_model, &inputs) {
+                    match claude::rate(&cli, &cfg.claude_model, &[], &inputs) {
                         Ok(verdicts) => {
                             for (t, v) in samples.iter().zip(verdicts) {
                                 out += &format!("{t:35} => {v:?}\n");
@@ -210,6 +210,31 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                         Err(e) => out += &format!("Error: {e}\n"),
                     }
                     out += &format!("Duration: {:.1} s\n", start.elapsed().as_secs_f32());
+                }
+            }
+        }
+        // For comparing rating models: writes the exact prompt for every case of an evaluation
+        // file ([{context: [...], message: {...}}]) as a JSON list to the second file.
+        "--prompt-dump" => {
+            let input = |v: &serde_json::Value| claude::Input {
+                source: v["source"].as_str().unwrap_or("ingame").into(),
+                sender: v["sender"].as_str().unwrap_or("").into(),
+                text: v["text"].as_str().unwrap_or("").into(),
+                own: v["own"].as_bool().unwrap_or(false),
+            };
+            let (from, to) = (std::env::args().nth(2).unwrap_or_default(), std::env::args().nth(3).unwrap_or_default());
+            match std::fs::read_to_string(&from).ok().and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok()) {
+                None => out += "Usage: --prompt-dump <eval.json> <prompts.json>\n",
+                Some(cases) => {
+                    let prompts: Vec<String> = cases
+                        .iter()
+                        .map(|c| {
+                            let context: Vec<claude::Input> = c["context"].as_array().map(|a| a.iter().map(input).collect()).unwrap_or_default();
+                            claude::prompt(&context, &[input(&c["message"])])
+                        })
+                        .collect();
+                    let _ = std::fs::write(&to, serde_json::to_string(&prompts).unwrap_or_default());
+                    out += &format!("{} prompts written\n", prompts.len());
                 }
             }
         }
@@ -397,5 +422,5 @@ fn watcher(cfg: &config::Config) {
 
 /// Last toxic message of a game; insults in other languages are shown in English.
 fn last_toxic(g: &store::Game) -> Option<String> {
-    g.messages.iter().rev().find(|m| m.toxic).map(|m| m.translation.clone().unwrap_or_else(|| m.text.clone()))
+    g.messages.iter().rev().find(|m| m.toxic && !m.own).map(|m| m.translation.clone().unwrap_or_else(|| m.text.clone()))
 }

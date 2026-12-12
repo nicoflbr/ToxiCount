@@ -120,7 +120,7 @@ const sourceText = { champselect: "Champ select", ingame: "In game", postgame: "
 function count(game) {
   const c = { positive: 0, negative: 0, neutral: 0, toxic: 0, pending: 0 };
   for (const m of game.messages) {
-    if (m.rating === "ping") continue;
+    if (m.rating === "ping" || m.own) continue;
     if (m.rating) c[m.rating]++; else c.pending++;
     if (m.toxic) c.toxic++;
   }
@@ -248,7 +248,7 @@ function detail() {
   const g = data.games.find(x => x.id === selected);
   if (!g) { el.innerHTML = '<div class="empty">Click a game in the list</div>'; return; }
   const c = count(g);
-  const toxic = g.messages.filter(m => m.toxic);
+  const toxic = g.messages.filter(m => m.toxic && !m.own);
   const chat = g.messages.filter(m => m.rating !== "ping"), pings = g.messages.length - chat.length;
   let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
     <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? " · " + pings + " pings ignored" : ""}</span></p>`;
@@ -261,8 +261,9 @@ function detail() {
 }
 
 function message(m) {
-  const cls = m.toxic ? "toxic" : (m.rating || "");
-  return `<div class="message ${cls}"><div class="head">${clock(m.time_ms)} · ${sourceText[m.source] || m.source}${m.sender ? " · " + esc(m.sender) : ""} · ${m.rating || "pending"}${m.toxic ? " · toxic" : ""}</div>${esc(m.text)}${m.translation ? `<div class="muted">EN: ${esc(m.translation)}</div>` : ""}</div>`;
+  const cls = m.own ? "" : m.toxic ? "toxic" : (m.rating || "");
+  const state = m.own ? "you, not counted" : (m.rating || "pending") + (m.toxic ? " · toxic" : "");
+  return `<div class="message ${cls}"><div class="head">${clock(m.time_ms)} · ${sourceText[m.source] || m.source}${m.sender ? " · " + esc(m.sender) : ""} · ${state}</div>${esc(m.text)}${m.translation ? `<div class="muted">EN: ${esc(m.translation)}</div>` : ""}</div>`;
 }
 
 function showShare(html) {
