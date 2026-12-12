@@ -203,13 +203,24 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
         if zeilen.is_empty() {
             continue;
         }
-        let gespeichert: Vec<ocr::Zeile> = spiel
-            .nachrichten
+        let index: Vec<usize> =
+            spiel.nachrichten.iter().enumerate().filter(|(_, n)| n.quelle == "ingame").map(|(i, _)| i).collect();
+        let gespeichert: Vec<ocr::Zeile> = index
             .iter()
-            .filter(|n| n.quelle == "ingame")
+            .map(|&i| &spiel.nachrichten[i])
             .map(|n| ocr::Zeile { zeitstempel: String::new(), absender: n.absender.clone(), text: n.text.clone() })
             .collect();
-        let kandidaten = ocr::neue_zeilen(&gespeichert, &zeilen);
+        let abgleich = ocr::abgleichen(&gespeichert, &zeilen);
+        // Vollständiger lesbare Texte übernehmen und neu bewerten lassen.
+        let mut nachgebessert = false;
+        for (gi, text) in abgleich.besser {
+            let n = &mut spiel.nachrichten[index[gi]];
+            n.text = text;
+            n.bewertung = None;
+            n.toxisch = false;
+            nachgebessert = true;
+        }
+        let kandidaten = abgleich.neue;
         let neue = ocr::bestaetigte(&kandidaten_vorher, &kandidaten);
         kandidaten_vorher = kandidaten;
         for zeile in &neue {
@@ -221,7 +232,7 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
             let jetzt = chrono::Local::now().timestamp_millis();
             spiel.hinzufuegen(schluessel, jetzt, "ingame", zeile.absender.clone(), zeile.text.clone(), false);
         }
-        if !neue.is_empty() {
+        if !neue.is_empty() || nachgebessert {
             spiel.speichern();
         }
     }

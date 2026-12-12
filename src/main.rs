@@ -91,6 +91,41 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                 Err(e) => aus += &format!("Fehler: {e}\n"),
             }
         }
+        // Spielt ocr_verlauf.txt durch die Erkennung und zeigt, welche Nachrichten gezählt würden.
+        "--ocr-wiedergabe" => {
+            let pfad = std::env::args().nth(2).map(std::path::PathBuf::from).unwrap_or_else(|| config::datenordner().join("ocr_verlauf.txt"));
+            match std::fs::read_to_string(&pfad) {
+                Err(e) => aus += &format!("Fehler beim Lesen von {}: {e}\n", pfad.display()),
+                Ok(inhalt) => {
+                    let mut gespeichert: Vec<ocr::Zeile> = Vec::new();
+                    let mut kandidaten_vorher: Vec<ocr::Zeile> = Vec::new();
+                    for block in inhalt.split("=== ").filter(|b| !b.trim().is_empty()) {
+                        let mut zeilen = block.lines();
+                        let zeit = zeilen.next().unwrap_or("").trim().to_string();
+                        let roh: Vec<ocr::OcrZeile> = zeilen.filter_map(ocr::verlauf_zeile).collect();
+                        let bild = ocr::zeilen_lesen(&roh);
+                        if bild.is_empty() {
+                            continue;
+                        }
+                        let abgleich = ocr::abgleichen(&gespeichert, &bild);
+                        for (gi, text) in abgleich.besser {
+                            aus += &format!("{zeit}  nachgebessert: {} -> {text}\n", gespeichert[gi].text);
+                            gespeichert[gi].text = text;
+                        }
+                        let neue = ocr::bestaetigte(&kandidaten_vorher, &abgleich.neue);
+                        kandidaten_vorher = abgleich.neue;
+                        for n in neue {
+                            aus += &format!("{zeit}  neu: {} : {}\n", n.absender, n.text);
+                            gespeichert.push(n);
+                        }
+                    }
+                    aus += &format!("\n{} Nachrichten gezählt:\n", gespeichert.len());
+                    for n in &gespeichert {
+                        aus += &format!("  {}\n", n.text);
+                    }
+                }
+            }
+        }
         // Bewertet Beispielnachrichten über die Claude CLI.
         "--claude-test" => {
             let beispiele = ["gg wp, gut gespielt", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn", "?", "nice gank!", "go [zensiert] yourself"];

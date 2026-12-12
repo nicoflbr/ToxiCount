@@ -250,12 +250,26 @@ pub fn zeilen_lesen(roh: &[OcrZeile]) -> Vec<Zeile> {
             z.text.push_str(t);
             j += 1;
         }
-        if !z.text.is_empty() {
-            aus.push(z);
+        // Kopf ohne Text: ganz ausgeblendete Nachricht oder verschluckter Rest.
+        if z.text.is_empty() {
+            z.text = ZENSIERT.to_string();
         }
+        aus.push(z);
         i = j;
     }
     aus
+}
+
+/// Liest eine Zeile aus `ocr_verlauf.txt` ("    x     y   h  Text") zurück.
+pub fn verlauf_zeile(zeile: &str) -> Option<OcrZeile> {
+    let mut teile = zeile.trim_start().splitn(4, char::is_whitespace).filter(|t| !t.is_empty());
+    let x: f32 = teile.next()?.parse().ok()?;
+    let rest = zeile.trim_start()[zeile.trim_start().find(char::is_whitespace)?..].trim_start();
+    let (y_text, rest) = rest.split_once(char::is_whitespace)?;
+    let rest = rest.trim_start();
+    let (h_text, text) = rest.split_once(char::is_whitespace)?;
+    let _ = teile;
+    Some(OcrZeile { text: text.trim().to_string(), x, y: y_text.parse().ok()?, h: h_text.parse().ok()? })
 }
 
 /// Sortiert die Zeilen von oben nach unten und innerhalb einer Bildzeile von links
@@ -290,7 +304,11 @@ const SYSTEMTEXTE: [&str; 14] = [
 fn ist_folgezeile(zeile: &str) -> bool {
     let t = zeile.trim();
     let klein = t.to_lowercase();
+    // Reine Zahlen stammen aus der Spieloberfläche (Gold, Schaden), nicht aus dem Chat.
+    // "o", "O", "l", "I" sind oft verlesene Ziffern ("1 ooo" = "1 000").
+    let chattext = t.chars().any(|c| c.is_alphabetic() && !"oOlI".contains(c)) || t.chars().all(|c| c == '?' || c == '!');
     !t.is_empty()
+        && chattext
         && kopf_lesen(t).is_none()
         && !t.starts_with('[')
         && !t.contains(['(', ')', ':'])
@@ -335,31 +353,107 @@ fn kopf_lesen(roh: &str) -> Option<Zeile> {
     Some(Zeile { zeitstempel, absender: absender.to_string(), text: text.to_string() })
 }
 
-/// Gleiche Chatzeile trotz kleiner Lesefehler (der Absender wird oft verstümmelt gelesen).
-pub fn gleiche_zeile(a: &Zeile, b: &Zeile) -> bool {
-    aehnlichkeit(&normalisieren(&a.text), &normalisieren(&b.text)) >= 0.8
-        && aehnlichkeit(&normalisieren(&a.absender), &normalisieren(&b.absender)) >= 0.5
+/// Text ohne Zensur-Platzhalter, normalisiert.
+fn kern(text: &str) -> String {
+    normalisieren(&text.replace(ZENSIERT, ""))
 }
 
-/// Welche Zeilen des aktuellen Bildes noch nicht gespeichert sind.
+/// Gleiche Chatzeile trotz Lesefehlern. Der Absender wird oft verstümmelt gelesen,
+/// beim Ein- und Ausblenden des Chats ist der Text abgeschnitten, und hinter einem
+/// zensierten Wort fehlt manchmal der Rest. Eine Zeile ohne lesbaren Text passt daher
+/// zu jeder Zeile desselben Absenders.
+pub fn gleiche_zeile(a: &Zeile, b: &Zeile) -> bool {
+    if aehnlichkeit(&normalisieren(&a.absender), &normalisieren(&b.absender)) < 0.5 {
+        return false;
+    }
+    let (ka, kb) = (kern(&a.text), kern(&b.text));
+    if ka.is_empty() || kb.is_empty() {
+        return true;
+    }
+    let kurz = ka.chars().count().min(kb.chars().count());
+    if kurz >= 3 && (ka.starts_with(&kb) || kb.starts_with(&ka)) {
+        return true;
+    }
+    aehnlichkeit(&ka, &kb) >= 0.8
+}
+
+/// Welche Zeilen des aktuellen Bildes neue Nachrichten sind.
 ///
-/// Der sichtbare Chat ist das Ende der gespeicherten Nachrichten plus Neues. Jede
-/// sichtbare Zeile verbraucht höchstens eine passende gespeicherte Zeile aus den
-/// letzten `jetzt.len() + 2` Nachrichten; was übrig bleibt, ist neu. So zählen zwei
-/// gleiche Nachrichten ("you", "you") doppelt, und eine einzelne verschluckte Zeile
-/// in einem Bild erzeugt keine Doppelten.
+/// Das Bild wird an den zuletzt gespeicherten Nachrichten ausgerichtet (längste
+/// gemeinsame Folge, Lesefehler erlaubt). Neue Nachrichten erscheinen im Chat immer
+/// unten. Deshalb zählen nur Zeilen nach der letzten passenden Zeile, und davon
+/// nur so viele, wie es mehr sind als gespeicherte Nachrichten nach dieser Stelle
+/// (die übrigen sind dieselben Nachrichten, nur verlesen). Fehlende, abgeschnittene
+/// oder verstümmelte Zeilen mitten im Bild werden so nie als neu gezählt.
+#[cfg(test)]
 pub fn neue_zeilen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Vec<Zeile> {
-    // Zwei Zeilen Spielraum, falls die Erkennung im Bild eine Zeile verschluckt hat.
-    let ende = &gespeichert[gespeichert.len().saturating_sub(jetzt.len() + 2)..];
-    let mut frei = vec![true; ende.len()];
-    let mut neu = Vec::new();
-    for zeile in jetzt {
-        match (0..ende.len()).find(|&i| frei[i] && gleiche_zeile(&ende[i], zeile)) {
-            Some(i) => frei[i] = false,
-            None => neu.push(zeile.clone()),
+    abgleichen(gespeichert, jetzt).neue
+}
+
+/// Ergebnis des Abgleichs eines Bildes mit den gespeicherten Nachrichten.
+#[derive(Debug, Default)]
+pub struct Abgleich {
+    /// Neue Nachrichten unten im Chat.
+    pub neue: Vec<Zeile>,
+    /// Gespeicherte Nachrichten, deren Text jetzt vollständiger lesbar ist:
+    /// (Index in `gespeichert`, besserer Text).
+    pub besser: Vec<(usize, String)>,
+}
+
+/// Wie `neue_zeilen`, liefert zusätzlich Nachbesserungen: War eine Nachricht nur als
+/// `[zensiert]` oder abgeschnitten gespeichert und zeigt das Bild jetzt mehr Text,
+/// wird dieser übernommen.
+pub fn abgleichen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Abgleich {
+    let versatz = gespeichert.len().saturating_sub(40);
+    let s = &gespeichert[versatz..];
+    let (n, m) = (s.len(), jetzt.len());
+    if m == 0 {
+        return Abgleich::default();
+    }
+    let passt: Vec<Vec<bool>> = s.iter().map(|a| jetzt.iter().map(|b| gleiche_zeile(a, b)).collect()).collect();
+    let mut dp = vec![vec![0u16; m + 1]; n + 1];
+    for i in 1..=n {
+        for j in 1..=m {
+            let diagonal = if passt[i - 1][j - 1] { dp[i - 1][j - 1] + 1 } else { 0 };
+            dp[i][j] = diagonal.max(dp[i - 1][j]).max(dp[i][j - 1]);
         }
     }
-    neu
+    // Vom Ende her die letzte nötige Übereinstimmung suchen. Bildzeilen werden zuerst
+    // übersprungen, damit die jüngste gespeicherte Nachricht so früh wie möglich im Bild
+    // verankert wird (zwei gleiche "you" hintereinander zählen dann richtig).
+    let (mut i, mut j) = (n, m);
+    let mut paare = Vec::new();
+    while i > 0 && j > 0 {
+        if dp[i][j - 1] == dp[i][j] {
+            j -= 1;
+        } else if dp[i - 1][j] == dp[i][j] {
+            i -= 1;
+        } else {
+            paare.push((i - 1, j - 1));
+            i -= 1;
+            j -= 1;
+        }
+    }
+    let neue = match paare.first() {
+        // Nichts passt: Chat war ausgeblendet, alles im Bild ist neu.
+        None => jetzt.to_vec(),
+        Some(&(si, cj)) => {
+            let rest_gespeichert = n - 1 - si;
+            let rest_bild = m - 1 - cj;
+            if rest_bild > rest_gespeichert { jetzt[m - (rest_bild - rest_gespeichert)..].to_vec() } else { Vec::new() }
+        }
+    };
+    let besser = paare
+        .iter()
+        .filter_map(|&(si, cj)| {
+            let (alt, neu) = (kern(&s[si].text), kern(&jetzt[cj].text));
+            // Ein vorhandenes "[zensiert]" vor echtem Text nicht durch eine Lesart ohne Lücke ersetzen.
+            let zensur_bleibt = alt.is_empty() || jetzt[cj].text.starts_with(ZENSIERT) == s[si].text.starts_with(ZENSIERT);
+            let vollstaendiger = !neu.is_empty() && neu.len() > alt.len() && neu.starts_with(&alt) && zensur_bleibt;
+            vollstaendiger.then(|| (versatz + si, jetzt[cj].text.clone()))
+        })
+        .collect();
+    Abgleich { neue, besser }
 }
 
 /// Neue Zeilen zählen erst, wenn sie auch im vorigen Bild schon neu waren.
@@ -466,6 +560,19 @@ mod tests {
         ]);
         let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
         assert_eq!(texte, ["gg"]);
+    }
+
+    #[test]
+    fn nachbessern() {
+        let s = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "[zensiert]")];
+        let bild = vec![z("A (Lux)", "you bastard"), z("A (Lux)", "gj")];
+        let a = abgleichen(&s, &bild);
+        assert!(a.neue.is_empty());
+        assert_eq!(a.besser, [(1, "gj".to_string())]);
+        // Zahlen aus der Oberfläche werden nicht angehängt.
+        let o = |t: &str, x: f32| OcrZeile { text: t.into(), x, y: 0.0, h: 34.0 };
+        let roh = vec![o("[Team] A (Lux): you bastard", 174.0), o("1100", 900.0), o("1 ooo", 1000.0)];
+        assert_eq!(zeilen_lesen(&roh)[0].text, "you bastard");
     }
 
     #[test]
