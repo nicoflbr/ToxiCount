@@ -21,6 +21,22 @@ pub struct State {
     pub last: Option<Game>,
     /// Most recently unlocked badges, for the hint in the overlay.
     pub badge_notice: Option<(String, Instant)>,
+    /// Set by a statistics reset, so the badge loop starts counting from zero again.
+    pub badges_reset: bool,
+}
+
+/// Resets the statistics: archives all games and clears the last game in memory.
+/// Not possible while a game is running, because its messages are still being collected.
+pub fn reset_stats(shared: &Shared) -> Result<usize, String> {
+    let mut s = shared.lock().unwrap();
+    if s.current.is_some() {
+        return Err("Not possible during a game. Try again after the game.".into());
+    }
+    let n = store::archive_all()?;
+    s.last = None;
+    s.badges_reset = true;
+    log(&format!("Statistics reset: {n} games archived"));
+    Ok(n)
 }
 
 pub type Shared = Arc<Mutex<State>>;
@@ -48,6 +64,10 @@ pub fn badge_loop(port: u16, shared: Shared) {
     loop {
         std::thread::sleep(Duration::from_secs(10));
         let now = crate::badges::progress(&all_games_live(&shared));
+        if std::mem::take(&mut shared.lock().unwrap().badges_reset) {
+            before = now;
+            continue;
+        }
         let new = crate::badges::newly_unlocked(&before, &now);
         before = before.max(&now);
         if new.is_empty() {

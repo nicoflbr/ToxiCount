@@ -177,6 +177,22 @@ pub fn migrate_files() {
     }
 }
 
+/// Moves all game files to `games-archive\reset-<time>` (nothing is deleted).
+/// Returns the number of archived games.
+pub fn archive_all() -> Result<usize, String> {
+    let data = crate::config::data_dir();
+    let target = data.join("games-archive").join(format!("reset-{}", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")));
+    std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+    let mut n = 0;
+    for e in std::fs::read_dir(data.join("games")).map_err(|e| e.to_string())?.flatten() {
+        if e.path().extension().map(|x| x == "json").unwrap_or(false) {
+            std::fs::rename(e.path(), target.join(e.file_name())).map_err(|e| e.to_string())?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// All stored games, oldest first.
 pub fn all_games() -> Vec<Game> {
     let dir = crate::config::data_dir().join("games");

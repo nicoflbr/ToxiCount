@@ -68,6 +68,22 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
         return;
     }
 
+    // Reset: POST with a custom header only. Other websites cannot send that header
+    // without a CORS preflight, which this server does not allow.
+    if path == "/api/reset" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "reset");
+        let (body, status) = if *request.method() != tiny_http::Method::Post || !own {
+            ("forbidden".to_string(), 403)
+        } else {
+            match crate::engine::reset_stats(shared) {
+                Ok(n) => (format!("{n} games archived"), 200),
+                Err(e) => (e, 409),
+            }
+        };
+        let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header("Content-Type", "text/plain; charset=utf-8")));
+        return;
+    }
+
     // QR code for the phone: of one file or (without file) of the gallery.
     if path == "/api/qr" {
         let file = param(query, "file").unwrap_or("").replace("%2F", "/").replace("%2f", "/");

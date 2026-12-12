@@ -45,6 +45,7 @@
   .bar div { height: 100%; }
   .button { display: inline-block; padding: 3px 12px; border: 1px solid var(--border); border-radius: 6px; color: var(--accent); text-decoration: none; font-size: 12px; font-weight: 500; margin-left: 10px; vertical-align: 1px; }
   .button:hover { background: #232838; }
+  .button.danger { color: var(--neg); }
   .button.busy { color: var(--muted); pointer-events: none; }
   .badges { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
   .badges .card b { display: block; } .badges .value { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
@@ -60,7 +61,7 @@
 <header><h1>ToxiCount</h1><span id="status"></span></header>
 <main>
   <section>
-    <h2>All games <a class="button" href="/api/export" data-export>Export PNG (story)</a> <a class="button" href="#" id="phone">Images on phone</a></h2>
+    <h2>All games <a class="button" href="/api/export" data-export>Export PNG (story)</a> <a class="button" href="#" id="phone">Images on phone</a> <a class="button danger" href="#" id="reset">Reset statistics</a></h2>
     <div class="tiles" id="overall"></div>
   </section>
 
@@ -305,7 +306,20 @@ document.addEventListener("click", e => {
   if (m) exportImage("/api/export?badge=" + m.dataset.badge, null);
   if (e.target.id === "share" || e.target.id === "share-close") { e.preventDefault(); document.getElementById("share").style.display = "none"; }
   if (e.target.id === "phone") { e.preventDefault(); phoneGallery(); }
+  if (e.target.id === "reset") { e.preventDefault(); resetStats(e.target); }
 });
+
+// Reset: all games are moved to the archive folder (games-archive), nothing is deleted.
+async function resetStats(button) {
+  if (!confirm("Reset all statistics?\n\nAll games are moved to the archive folder (Documents\\ToxiCount\\games-archive) and the counters start at zero. Images stay.")) return;
+  const r = await fetch("/api/reset", { method: "POST", headers: { "X-ToxiCount": "reset" } });
+  const text = await r.text();
+  if (!r.ok) { alert("Reset failed: " + text); return; }
+  selected = null;
+  button.textContent = "Reset done";
+  setTimeout(() => button.textContent = "Reset statistics", 4000);
+  load();
+}
 
 function draw() { overall(); trend(); compare(); topInsults(); drawBadges(); list(); detail(); }
 

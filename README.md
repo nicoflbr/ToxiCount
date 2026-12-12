@@ -26,6 +26,7 @@ The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --s
 ## Usage
 - Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
 - **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
+- **Reset statistics** on the statistics page moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
 - Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `log.txt`).
 
 ## Autostart with League
@@ -63,3 +64,6 @@ Rust (GNU toolchain) plus MinGW for `dlltool`:
 cargo build --release
 cargo test
 ```
+
+## License
+MIT, see [LICENSE](LICENSE).

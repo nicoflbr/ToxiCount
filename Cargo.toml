@@ -2,6 +2,7 @@
 name = "toxicount"
 version = "0.1.0"
 edition = "2024"
+license = "MIT"
 description = "Wertet den League-of-Legends-Chat live und nach dem Spiel aus (positiv, negativ, toxisch)."
 
 [[bin]]
