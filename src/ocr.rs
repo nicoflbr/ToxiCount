@@ -175,6 +175,7 @@ fn bmp(b: u32, h: u32, bgra: &[u8]) -> Vec<u8> {
 }
 
 /// Zerlegt eine einzelne OCR-Zeile mit Text, z. B. `[12:34] [All] Name (Ahri): text`.
+#[cfg(test)]
 pub fn zeile_lesen(roh: &str) -> Option<Zeile> {
     kopf_lesen(roh).filter(|z| !z.text.is_empty())
 }
