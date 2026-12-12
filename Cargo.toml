@@ -5,7 +5,7 @@ edition = "2024"
 description = "Wertet den League-of-Legends-Chat live und nach dem Spiel aus (positiv, negativ, toxisch)."
 
 [[bin]]
-name = "lol-chat"
+name = "toxicount"
 path = "src/main.rs"
 
 [dependencies]

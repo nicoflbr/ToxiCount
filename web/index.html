@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LoL Chat Analyzer</title>
+<title>ToxiCount</title>
 <style>
   :root {
     --bg: #0f1117; --karte: #181b24; --rand: #262a36; --text: #e6e8ee; --leise: #8a90a2;
@@ -46,7 +46,7 @@
 </style>
 </head>
 <body>
-<header><h1>LoL Chat Analyzer</h1><span id="stand"></span></header>
+<header><h1>ToxiCount</h1><span id="stand"></span></header>
 <main>
   <section>
     <h2>All games</h2>
@@ -216,7 +216,7 @@ async function laden() {
     document.getElementById("stand").textContent = "Updated " + new Date().toLocaleTimeString("en-GB") + (daten.laufend ? " · game live" : "");
     zeichnen();
   } catch (e) {
-    document.getElementById("stand").textContent = "Tool not reachable, is lol-chat.exe running?";
+    document.getElementById("stand").textContent = "Tool not reachable, is toxicount.exe running?";
   }
 }
 laden();

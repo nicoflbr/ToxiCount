@@ -1,4 +1,4 @@
-# LoL Chat Analyzer
+# ToxiCount
 
 Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games.
 
@@ -22,18 +22,18 @@ $t = Read-Host "Paste token"; [Environment]::SetEnvironmentVariable('CLAUDE_CODE
 Then restart the tool. If rating fails, messages stay pending and are rated later.
 
 ## Usage
-- Start `target\release\lol-chat.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
+- Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
 - **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
 - Data and settings: `Documents\LoL-Chat-Auswertung` (`config.json`, `spiele\*.json`, `log.txt`).
 
 ## Check modes (result in `pruefung.txt` in the data folder)
 | Command | Checks |
 |---|---|
-| `lol-chat.exe --client-test` | Connection to the League client |
-| `lol-chat.exe --claude-test` | Rating through the Claude CLI |
-| `lol-chat.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_letztes.bmp` |
-| `lol-chat.exe --ocr-test-full` | Text recognition on the whole screen |
-| `lol-chat.exe --ocr-replay [log] [game.json]` | Replays `ocr_verlauf.txt` and shows which messages would be counted |
+| `toxicount.exe --client-test` | Connection to the League client |
+| `toxicount.exe --claude-test` | Rating through the Claude CLI |
+| `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_letztes.bmp` |
+| `toxicount.exe --ocr-test-full` | Text recognition on the whole screen |
+| `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_verlauf.txt` and shows which messages would be counted |
 
 ## Tuning OCR
 Set `ocr_bereich` in `config.json` (fractions of the screen size) to the chat box. `ocr_schwelle` (0 to 255) turns bright text into black on white, 0 disables it. `ocr_debug: true` writes the last image, the recognized text and a log of all frames (`ocr_verlauf.txt`) to the data folder.

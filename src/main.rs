@@ -45,7 +45,7 @@ fn main() -> eframe::Result<()> {
     let x = if cfg.overlay_x < 0.0 { sw + cfg.overlay_x } else { cfg.overlay_x };
     let optionen = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("LoL Chat Analyzer")
+            .with_title("ToxiCount")
             .with_inner_size([300.0, 120.0])
             .with_position([x, cfg.overlay_y])
             .with_decorations(false)
@@ -56,7 +56,7 @@ fn main() -> eframe::Result<()> {
         ..Default::default()
     };
     eframe::run_native(
-        "LoL Chat Analyzer",
+        "ToxiCount",
         optionen,
         Box::new(move |_cc| Ok(Box::new(Overlay { geteilt, port: cfg.port, durchklickbar: false }))),
     )
@@ -240,7 +240,7 @@ impl eframe::App for Overlay {
             let antwort = rahmen.show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("LoL Chat").strong().color(GOLD));
+                    ui.label(egui::RichText::new("ToxiCount").strong().color(GOLD));
                     let farbe = if verbunden { GRUEN } else { GRAU };
                     ui.label(egui::RichText::new("●").color(farbe));
                     ui.label(egui::RichText::new(engine::phase_text(&phase)).color(GRAU).small());
