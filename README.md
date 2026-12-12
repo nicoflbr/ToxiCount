@@ -9,7 +9,7 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 - Words hidden by League's profanity filter show up as `[censored]` and are rated as toxic. Turning the filter off gives more accurate ratings.
 
 ## Rating
-Batched through the Claude Code CLI (model `haiku`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag.
+Batched through the Claude Code CLI (model `sonnet`, configurable via `claude_modell` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag.
 
 One-time setup, because the CLI has to run without an interactive login:
 ```powershell

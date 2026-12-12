@@ -48,7 +48,7 @@ impl Default for Config {
         Config {
             league_ordner: String::new(),
             claude_pfad: String::new(),
-            claude_modell: "haiku".into(),
+            claude_modell: "sonnet".into(),
             ocr_aktiv: true,
             ocr_bereich: Bereich { x: 0.0, y: 0.60, breite: 0.33, hoehe: 0.28 },
             ocr_intervall_ms: 1500,
