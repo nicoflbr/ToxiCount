@@ -301,7 +301,7 @@ const SYSTEMTEXTE: &[&str] = &[
     "scored an ace", "team has", "killing spree", "rampage", "unstoppable", "dominating", "godlike",
     "legendary", "double kill", "triple kill", "quadra kill", "penta kill", "has taken", "turret plating",
     "minions have spawned", "welcome to summoner", "voted to surrender", "surrender vote", "has disconnected",
-    "is respawning", "has been killed",
+    "is respawning", "has been killed", "bounties", "are available", "will spawn", "has spawned",
 ];
 
 /// Eine Fortsetzung hat keinen eigenen Absender und sieht nicht nach Systemmeldung aus

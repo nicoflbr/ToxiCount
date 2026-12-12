@@ -26,8 +26,8 @@
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
   th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--rand); }
   th { color: var(--leise); font-weight: 500; font-size: 12px; }
-  tbody tr { cursor: pointer; }
-  tbody tr:hover { background: #1f2330; }
+  #liste tr { cursor: pointer; }
+  #liste tr:hover { background: #1f2330; }
   tr.aktiv { background: #232838; }
   .pos { color: var(--pos); } .neg { color: var(--neg); } .tox { color: var(--tox); } .leise { color: var(--leise); }
   .marke { display: inline-block; padding: 1px 7px; border-radius: 10px; font-size: 12px; }
@@ -69,6 +69,11 @@
   <section>
     <h2>Mood and result</h2>
     <div class="zwei" id="vergleich"></div>
+  </section>
+
+  <section>
+    <h2>Top 10 insults</h2>
+    <div class="karte" id="top"></div>
   </section>
 
   <section>
@@ -175,6 +180,28 @@ function vergleich() {
   document.getElementById("vergleich").innerHTML = karte("Wins", gruppe("sieg")) + karte("Losses", gruppe("niederlage"));
 }
 
+// Gleiche Beleidigungen zusammenfassen: Groß/Klein, Leerzeichen und Satzzeichen am Ende egal.
+function topBeleidigungen() {
+  const gruppen = new Map();
+  for (const s of daten.spiele) for (const n of s.nachrichten) {
+    if (!n.toxisch) continue;
+    const schluessel = n.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
+    if (!schluessel) continue;
+    const g = gruppen.get(schluessel) || { text: n.text.trim(), anzahl: 0, spiele: new Set(), zuletzt: 0 };
+    g.anzahl++; g.spiele.add(s.id); g.zuletzt = Math.max(g.zuletzt, n.zeit_ms);
+    gruppen.set(schluessel, g);
+  }
+  const liste = [...gruppen.values()].sort((a, b) => b.anzahl - a.anzahl || b.zuletzt - a.zuletzt).slice(0, 10);
+  const el = document.getElementById("top");
+  if (!liste.length) { el.innerHTML = '<div class="leer">No toxic messages yet</div>'; return; }
+  const max = liste[0].anzahl;
+  el.innerHTML = `<table class="top"><thead><tr><th>#</th><th>Message</th><th style="width:40%"></th><th>Count</th><th>Games</th><th>Last seen</th></tr></thead><tbody>` +
+    liste.map((g, i) => `<tr><td class="leise">${i + 1}</td><td class="tox">${esc(g.text)}</td>
+      <td><div class="balken"><div style="width:${100 * g.anzahl / max}%;background:var(--tox)"></div></div></td>
+      <td>${g.anzahl}</td><td class="leise">${g.spiele.size}</td><td class="leise">${datum(g.zuletzt)}</td></tr>`).join("") +
+    `</tbody></table>`;
+}
+
 function liste() {
   const sp = [...daten.spiele].reverse();
   document.getElementById("liste").innerHTML = sp.length ? sp.map(s => {
@@ -206,7 +233,7 @@ function nachricht(n) {
   return `<div class="nachricht ${klasse}"><div class="kopf">${uhr(n.zeit_ms)} · ${quelleText[n.quelle] || n.quelle}${n.absender ? " · " + esc(n.absender) : ""} · ${bew}${n.toxisch ? " · toxic" : ""}</div>${esc(n.text)}</div>`;
 }
 
-function zeichnen() { gesamt(); verlauf(); vergleich(); liste(); detail(); }
+function zeichnen() { gesamt(); verlauf(); vergleich(); topBeleidigungen(); liste(); detail(); }
 
 async function laden() {
   try {
