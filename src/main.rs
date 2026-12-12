@@ -79,7 +79,7 @@ fn pruefmodus(modus: &str, cfg: &config::Config) {
                     Ok(zeilen) => {
                         aus += &format!("{} Zeilen erkannt (Bild: ocr_letztes.bmp)\n", zeilen.len());
                         for z in &zeilen {
-                            aus += &format!("{z}\n");
+                            aus += &format!("{:>5.0} {:>5.0} {:>3.0}  {}\n", z.x, z.y, z.h, z.text);
                         }
                         aus += "\nErkannte Chat-Nachrichten:\n";
                         for c in ocr::zeilen_lesen(&zeilen) {

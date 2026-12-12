@@ -110,10 +110,24 @@ pub fn client_schleife(cfg: Config, geteilt: Geteilt) {
         }
         if gehoert_zum_spiel(&phase) {
             if z.aktuell.is_none() {
-                z.aktuell = Some(Spiel::neu());
-                war_ingame = false;
+                // Tool während eines Spiels neu gestartet: offenes Spiel der letzten 3 Stunden fortsetzen.
+                let jetzt = chrono::Local::now().timestamp_millis();
+                let offen = store::alle_spiele()
+                    .into_iter()
+                    .rev()
+                    .find(|s| s.ende_ms.is_none() && s.start_ms > jetzt - 3 * 3600 * 1000);
+                war_ingame = offen.is_some() && phase != "ChampSelect";
                 ergebnis_geholt = false;
-                log("Neues Spiel begonnen");
+                match offen {
+                    Some(s) if phase != "ChampSelect" => {
+                        log(&format!("Offenes Spiel {} fortgesetzt", s.id));
+                        z.aktuell = Some(s);
+                    }
+                    _ => {
+                        z.aktuell = Some(Spiel::neu());
+                        log("Neues Spiel begonnen");
+                    }
+                }
             }
             if ist_ingame(&phase) {
                 war_ingame = true;
@@ -162,8 +176,6 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
         }
     };
     let mut fehler_gemeldet = false;
-    let mut vorher: Vec<ocr::Zeile> = Vec::new();
-    let mut vorher_spiel = String::new();
     loop {
         std::thread::sleep(Duration::from_millis(cfg.ocr_intervall_ms.max(300)));
         if !geteilt.lock().unwrap().ocr_soll {
@@ -187,20 +199,16 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
         let mut z = geteilt.lock().unwrap();
         z.ocr_status = "OCR liest mit".into();
         let Some(spiel) = z.aktuell.as_mut() else { continue };
-        if spiel.id != vorher_spiel {
-            vorher_spiel = spiel.id.clone();
-            vorher.clear();
-        }
-        // Chat ausgeblendet: letzten Stand behalten, damit er beim Wiedererscheinen passt.
         if zeilen.is_empty() {
             continue;
         }
-        let neue: Vec<ocr::Zeile> = match ocr::neu_ab(&vorher, &zeilen) {
-            Some(ab) => zeilen[ab..].to_vec(),
-            // Keine Überlappung (Chat war weg): nur Zeilen übernehmen, die nicht kürzlich schon da waren.
-            None => zeilen.iter().filter(|zl| !kuerzlich_gesehen(spiel, zl)).cloned().collect(),
-        };
-        vorher = zeilen;
+        let gespeichert: Vec<ocr::Zeile> = spiel
+            .nachrichten
+            .iter()
+            .filter(|n| n.quelle == "ingame")
+            .map(|n| ocr::Zeile { zeitstempel: String::new(), absender: n.absender.clone(), text: n.text.clone() })
+            .collect();
+        let neue = ocr::neue_zeilen(&gespeichert, &zeilen);
         for zeile in &neue {
             let schluessel = format!(
                 "ocr|{}|{}",
@@ -214,18 +222,6 @@ pub fn ocr_schleife(cfg: Config, geteilt: Geteilt) {
             spiel.speichern();
         }
     }
-}
-
-/// Rückfall, wenn das neue Bild nicht an das vorige anschließt: gleiche Zeile unter den
-/// letzten 30 Nachrichten aus dem Spiel.
-fn kuerzlich_gesehen(spiel: &Spiel, zeile: &ocr::Zeile) -> bool {
-    spiel
-        .nachrichten
-        .iter()
-        .rev()
-        .filter(|n| n.quelle == "ingame")
-        .take(30)
-        .any(|n| ocr::gleiche_zeile(&ocr::Zeile { zeitstempel: String::new(), absender: n.absender.clone(), text: n.text.clone() }, zeile))
 }
 
 /// Bewertet offene Nachrichten gebündelt per Claude CLI.
@@ -286,7 +282,12 @@ pub fn bewertung_schleife(cfg: Config, geteilt: Geteilt) {
             Ok(e) => e,
             Err(e) => {
                 log(&format!("Bewertung fehlgeschlagen: {e}"));
-                geteilt.lock().unwrap().bewertung_status = format!("Bewertung pausiert: {e}");
+                let kurz = if e.contains("authenticate") || e.contains("login") {
+                    "Claude-Token fehlt, siehe README (setup-token)".to_string()
+                } else {
+                    e
+                };
+                geteilt.lock().unwrap().bewertung_status = format!("Bewertung pausiert: {kurz}");
                 pause_bis = Instant::now() + Duration::from_secs(30);
                 continue;
             }

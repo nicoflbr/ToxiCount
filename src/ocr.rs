@@ -18,6 +18,15 @@ pub struct Leser {
     debug: bool,
 }
 
+/// Eine Zeile, wie die Texterkennung sie liefert, mit Lage im Bild (Pixel).
+#[derive(Debug, Clone)]
+pub struct OcrZeile {
+    pub text: String,
+    pub x: f32,
+    pub y: f32,
+    pub h: f32,
+}
+
 /// Eine erkannte Chatzeile.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Zeile {
@@ -49,8 +58,8 @@ impl Leser {
         Ok(zeilen_lesen(&texte))
     }
 
-    /// Erkannter Text eines Bereichs, Zeile für Zeile, ohne Chat-Zerlegung.
-    pub fn lesen_roh(&self, bereich: &Bereich) -> Result<Vec<String>, String> {
+    /// Erkannter Text eines Bereichs, Zeile für Zeile mit Position, ohne Chat-Zerlegung.
+    pub fn lesen_roh(&self, bereich: &Bereich) -> Result<Vec<OcrZeile>, String> {
         let (b, h, pixel) = aufnehmen(bereich)?;
         let (b2, h2, bild) = vorbereiten(b, h, &pixel, self.schwelle);
         if self.debug {
@@ -71,10 +80,18 @@ impl Leser {
         let ergebnis = self.engine.RecognizeAsync(&sb).map_err(|e| e.to_string())?.join().map_err(|e| e.to_string())?;
         let mut texte = Vec::new();
         for zeile in ergebnis.Lines().map_err(|e| e.to_string())? {
-            texte.push(zeile.Text().map_err(|e| e.to_string())?.to_string_lossy());
+            let text = zeile.Text().map_err(|e| e.to_string())?.to_string_lossy();
+            // Position aus dem ersten Wort: x links, y oben, h Zeilenhöhe.
+            let (mut x, mut y, mut h) = (0.0, 0.0, 0.0);
+            if let Some(wort) = zeile.Words().map_err(|e| e.to_string())?.into_iter().next() {
+                let r = wort.BoundingRect().map_err(|e| e.to_string())?;
+                (x, y, h) = (r.X, r.Y, r.Height);
+            }
+            texte.push(OcrZeile { text, x, y, h });
         }
         if self.debug {
-            let _ = std::fs::write(crate::config::datenordner().join("ocr_letztes.txt"), texte.join("\n"));
+            let inhalt: Vec<String> = texte.iter().map(|z| format!("{:>5.0} {:>5.0} {:>3.0}  {}", z.x, z.y, z.h, z.text)).collect();
+            let _ = std::fs::write(crate::config::datenordner().join("ocr_letztes.txt"), inhalt.join("\n"));
         }
         Ok(texte)
     }
@@ -183,18 +200,31 @@ pub fn zeile_lesen(roh: &str) -> Option<Zeile> {
 /// Setzt die OCR-Zeilen eines Bildes zu Chat-Nachrichten zusammen.
 /// Die Texterkennung liest Absender und Nachricht oft als zwei Zeilen
 /// (`[Team] Name (Ahri):` und darunter `gg`), lange Nachrichten brechen um.
-/// Folgezeilen ohne eigenen Absender werden daher an die Nachricht davor gehängt.
-pub fn zeilen_lesen(roh: &[String]) -> Vec<Zeile> {
+/// Folgezeilen ohne eigenen Absender werden an die Nachricht davor gehängt, aber nur,
+/// wenn sie auch räumlich passen: in derselben Bildzeile rechts vom Absender oder
+/// in der nächsten Bildzeile am linken Rand (Umbruch). Fehlt ein Absender, weil die
+/// Erkennung ihn verschluckt hat, wird der verwaiste Text so verworfen statt angehängt.
+pub fn zeilen_lesen(roh: &[OcrZeile]) -> Vec<Zeile> {
     let mut aus = Vec::new();
     let mut i = 0;
     while i < roh.len() {
-        let Some(mut z) = kopf_lesen(&roh[i]) else {
+        let Some(mut z) = kopf_lesen(&roh[i].text) else {
             i += 1;
             continue;
         };
+        let kopf = &roh[i];
+        let h = kopf.h.max(1.0);
+        let mut letzte_y = kopf.y;
         let mut j = i + 1;
-        while j < roh.len() && ist_folgezeile(&roh[j]) {
-            let t = roh[j].trim();
+        while j < roh.len() && ist_folgezeile(&roh[j].text) {
+            let f = &roh[j];
+            let gleiche_reihe = (f.y - letzte_y).abs() < 0.6 * h && f.x > kopf.x;
+            let umbruch = f.y - letzte_y >= 0.6 * h && f.y - letzte_y <= 1.9 * h && f.x <= kopf.x + 1.5 * h;
+            if !gleiche_reihe && !umbruch {
+                break;
+            }
+            letzte_y = f.y;
+            let t = f.text.trim();
             if !z.text.is_empty() {
                 z.text.push(' ');
             }
@@ -260,26 +290,25 @@ pub fn gleiche_zeile(a: &Zeile, b: &Zeile) -> bool {
         && aehnlichkeit(&normalisieren(&a.absender), &normalisieren(&b.absender)) >= 0.5
 }
 
-/// Ab welchem Index im neuen Bild die Zeilen neu sind.
+/// Welche Zeilen des aktuellen Bildes noch nicht gespeichert sind.
 ///
-/// Der Chat ist eine Liste, die unten wächst und oben ausblendet. Gesucht wird die
-/// Stelle im neuen Bild, an der das Ende des vorigen Bildes am besten passt
-/// (längste Übereinstimmung, bei Gleichstand die früheste). Alles danach ist neu.
-/// So zählen auch zwei gleiche Nachrichten hintereinander ("you", "you") doppelt.
-/// `None`: keine Überlappung gefunden.
-pub fn neu_ab(vorher: &[Zeile], jetzt: &[Zeile]) -> Option<usize> {
-    if vorher.is_empty() {
-        return Some(0);
-    }
-    let mut beste: Option<(usize, usize)> = None; // (Länge, Ende)
-    for ende in 0..jetzt.len() {
-        let laenge = (ende + 1).min(vorher.len());
-        let passt = (0..laenge).all(|t| gleiche_zeile(&vorher[vorher.len() - 1 - t], &jetzt[ende - t]));
-        if passt && beste.map(|(l, _)| laenge > l).unwrap_or(true) {
-            beste = Some((laenge, ende));
+/// Der sichtbare Chat ist das Ende der gespeicherten Nachrichten plus Neues. Jede
+/// sichtbare Zeile verbraucht höchstens eine passende gespeicherte Zeile aus den
+/// letzten `jetzt.len() + 2` Nachrichten; was übrig bleibt, ist neu. So zählen zwei
+/// gleiche Nachrichten ("you", "you") doppelt, und eine einzelne verschluckte Zeile
+/// in einem Bild erzeugt keine Doppelten.
+pub fn neue_zeilen(gespeichert: &[Zeile], jetzt: &[Zeile]) -> Vec<Zeile> {
+    // Zwei Zeilen Spielraum, falls die Erkennung im Bild eine Zeile verschluckt hat.
+    let ende = &gespeichert[gespeichert.len().saturating_sub(jetzt.len() + 2)..];
+    let mut frei = vec![true; ende.len()];
+    let mut neu = Vec::new();
+    for zeile in jetzt {
+        match (0..ende.len()).find(|&i| frei[i] && gleiche_zeile(&ende[i], zeile)) {
+            Some(i) => frei[i] = false,
+            None => neu.push(zeile.clone()),
         }
     }
-    beste.map(|(_, ende)| ende + 1)
+    neu
 }
 
 /// Vergleichsschlüssel: nur Kleinbuchstaben und Ziffern.
@@ -325,23 +354,35 @@ mod tests {
     /// Echte OCR-Ausgabe aus einem Custom Game am 2026-12-12.
     #[test]
     fn zweizeilig_aus_dem_spiel() {
-        let roh: Vec<String> = [
-            "Type {help for a list of commands",
-            "AFK Warning: You must become active and participate in the game or you will be marked",
-            "[Team] Shaclowns (Akshan):",
-            "you",
-            "[Team] Shaclown kshan):",
-            "you",
-            "[Team] Shaclowns (Akshan): gg",
-            "Kevin (Ahri): das ist eine lange Nachricht die",
-            "umbricht",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+        // (Text, x, Reihe). Zeilenhöhe 20 px.
+        let o = |t: &str, x: f32, reihe: f32| OcrZeile { text: t.into(), x, y: reihe * 24.0, h: 20.0 };
+        let roh = vec![
+            o("Type {help for a list of commands", 0.0, 0.0),
+            o("AFK Warning: You must become active and participate in the game or you will be marked", 0.0, 1.0),
+            o("[Team] Shaclowns (Akshan):", 0.0, 2.0),
+            o("you", 330.0, 2.0),
+            o("[Team] Shaclown kshan):", 0.0, 3.0),
+            o("you", 330.0, 3.0),
+            o("[Team] Shaclowns (Akshan): gg", 0.0, 4.0),
+            o("Kevin (Ahri): das ist eine lange Nachricht die", 0.0, 5.0),
+            o("umbricht", 2.0, 6.0),
+        ];
         let z = zeilen_lesen(&roh);
         let texte: Vec<&str> = z.iter().map(|z| z.text.as_str()).collect();
         assert_eq!(texte, ["you", "you", "gg", "das ist eine lange Nachricht die umbricht"]);
+    }
+
+    /// Verschluckte Kopfzeile: das verwaiste "you" darf nicht an die Nachricht davor.
+    #[test]
+    fn verschluckter_absender() {
+        let o = |t: &str, x: f32, reihe: f32| OcrZeile { text: t.into(), x, y: reihe * 24.0, h: 20.0 };
+        let roh = vec![
+            o("[Team] Shaclowns (Akshan):", 0.0, 2.0),
+            o("you", 330.0, 2.0),
+            o("you", 330.0, 3.0),
+        ];
+        let texte: Vec<String> = zeilen_lesen(&roh).into_iter().map(|z| z.text).collect();
+        assert_eq!(texte, ["you"]);
     }
 
     fn z(absender: &str, text: &str) -> Zeile {
@@ -354,18 +395,22 @@ mod tests {
         let a_verlesen = z("Shaclown kshan)", "you");
         let b = z("Shaclowns (Akshan)", "gg");
         let c = z("Kevin (Ahri)", "drag 1 min");
+        let anzahl = |g: &[Zeile], j: &[Zeile]| neue_zeilen(g, j).len();
         // Zweites "you" ist neu, nicht doppelt.
-        assert_eq!(neu_ab(&[a.clone()], &[a.clone(), a_verlesen.clone()]), Some(1));
+        assert_eq!(anzahl(&[a.clone()], &[a.clone(), a_verlesen.clone()]), 1);
         // Normales Weiterscrollen.
-        assert_eq!(neu_ab(&[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone(), c.clone()]), Some(2));
+        assert_eq!(neue_zeilen(&[a.clone(), a.clone(), b.clone()], &[a.clone(), b.clone(), c.clone()]), [c.clone()]);
         // Nichts Neues, Lesefehler im Absender.
-        assert_eq!(neu_ab(&[a.clone(), b.clone()], &[a_verlesen.clone(), b.clone()]), Some(2));
+        assert_eq!(anzahl(&[a.clone(), b.clone()], &[a_verlesen.clone(), b.clone()]), 0);
         // Oben ausgeblendet.
-        assert_eq!(neu_ab(&[a.clone(), b.clone(), c.clone()], &[c.clone()]), Some(1));
+        assert_eq!(anzahl(&[a.clone(), b.clone(), c.clone()], &[c.clone()]), 0);
         // Chat war ganz weg, neue Nachricht allein.
-        assert_eq!(neu_ab(&[a.clone(), b.clone()], &[c.clone()]), None);
-        // Chat wieder geöffnet mit älterem Verlauf davor.
-        assert_eq!(neu_ab(&[b.clone(), c.clone()], &[a.clone(), a.clone(), b.clone(), c.clone()]), Some(4));
+        assert_eq!(anzahl(&[a.clone(), b.clone()], &[c.clone()]), 1);
+        // Eine Zeile im Bild verschluckt, danach wieder da: keine Doppelten.
+        assert_eq!(anzahl(&[a.clone(), b.clone(), c.clone()], &[a.clone(), c.clone()]), 0);
+        assert_eq!(anzahl(&[a.clone(), b.clone(), c.clone()], &[a.clone(), b.clone(), c.clone()]), 0);
+        // Chat wieder geöffnet, voller Verlauf.
+        assert_eq!(anzahl(&[a.clone(), a.clone(), b.clone(), c.clone()], &[a.clone(), a.clone(), b.clone(), c.clone()]), 0);
     }
 
     #[test]
