@@ -236,7 +236,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             };
             let (from, to) = (std::env::args().nth(2).unwrap_or_default(), std::env::args().nth(3).unwrap_or_default());
             match std::fs::read_to_string(&from).ok().and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok()) {
-                None => out += "Usage: --prompt-dump <eval.json> <prompts.json>\n",
+                None => out += "Usage: --prompt-dump <eval.json> <prompts.json> (cases: {context, message} or {context, messages})\n",
                 Some(cases) => {
                     let a = check_adapter(cfg);
                     let info = claude::GameInfo { name: a.name(), hints: a.rating_hints() };
@@ -244,7 +244,12 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                         .iter()
                         .map(|c| {
                             let context: Vec<claude::Input> = c["context"].as_array().map(|a| a.iter().map(input).collect()).unwrap_or_default();
-                            claude::prompt(&info, &context, &[input(&c["message"])])
+                            // One message ("message") or a batch as in a live game ("messages").
+                            let messages: Vec<claude::Input> = match c["messages"].as_array() {
+                                Some(a) => a.iter().map(input).collect(),
+                                None => vec![input(&c["message"])],
+                            };
+                            claude::prompt(&info, &context, &messages)
                         })
                         .collect();
                     let _ = std::fs::write(&to, serde_json::to_string(&prompts).unwrap_or_default());
