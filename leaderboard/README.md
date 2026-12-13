@@ -16,7 +16,7 @@ Copy the printed `database_id` into `wrangler.toml`, then:
 npx wrangler d1 execute toxicount --remote --file schema.sql
 npx wrangler deploy
 ```
-`deploy` prints the address, e.g. `https://toxicount-leaderboard.<your-subdomain>.workers.dev`.
+`deploy` prints the address, e.g. `https://toxicount-leaderboard.<your-subdomain>.workers.dev` (the public one: `https://toxicount-leaderboard.toxicount.workers.dev`).
 Put it into `leaderboard_url` in `Documents\ToxiCount\config.json` and restart ToxiCount.
 
 ## Try it locally

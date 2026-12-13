@@ -44,8 +44,16 @@ fn save(s: &Settings) {
 }
 
 /// Address of the worker from `leaderboard_url` in config.json. Empty: not set up.
+/// The public ToxiCount leaderboard (Cloudflare Worker in `leaderboard/`).
+pub const DEFAULT_URL: &str = "https://toxicount-leaderboard.toxicount.workers.dev";
+
+/// Empty `leaderboard_url` means the public server; "off" turns the leaderboard off.
 pub fn init(url: &str) {
-    let _ = URL.set(url.trim().trim_end_matches('/').to_string());
+    let url = match url.trim() {
+        "" => DEFAULT_URL,
+        u => u,
+    };
+    let _ = URL.set(url.trim_end_matches('/').to_string());
 }
 
 fn url() -> Option<&'static str> {

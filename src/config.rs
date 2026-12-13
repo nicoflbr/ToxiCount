@@ -67,7 +67,7 @@ pub struct Config {
     pub phone_enabled: bool,
     #[serde(alias = "handy_port")]
     pub phone_port: u16,
-    /// Address of the world leaderboard worker (https://...). Empty: the section stays off.
+    /// Address of the world leaderboard worker (https://...). Empty: the public ToxiCount server; "off": no leaderboard.
     pub leaderboard_url: String,
     /// Start position of the overlay in pixels. Negative: measured from the right.
     pub overlay_x: f32,

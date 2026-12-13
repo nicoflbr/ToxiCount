@@ -6,4 +6,4 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "toxicount"
 # Fill in after `npx wrangler d1 create toxicount` (see README.md in this folder).
-database_id = "00000000-0000-0000-0000-000000000000"
+database_id = "3e07d517-03ea-42fc-8d06-6f90cb4d327a"
