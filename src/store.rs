@@ -47,6 +47,16 @@ pub struct Message {
     /// Language of a toxic message as ISO 639-1 code ("en", "de", "sv").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// Set when the player corrected the rating on the statistics page: what the model said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub corrected: Option<Original>,
+}
+
+/// The model's rating before a manual correction.
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Original {
+    pub rating: Option<Rating>,
+    pub toxic: bool,
 }
 
 impl Message {
@@ -131,6 +141,7 @@ impl Game {
             toxic: false,
             translation: None,
             lang: None,
+            corrected: None,
         });
     }
 
@@ -223,6 +234,14 @@ pub fn archive_all() -> Result<usize, String> {
         }
     }
     Ok(n)
+}
+
+/// One stored game by id.
+pub fn load(id: &str) -> Option<Game> {
+    let path = crate::config::data_dir().join("games").join(format!("{id}.json"));
+    let mut g: Game = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    g.migrate();
+    Some(g)
 }
 
 /// All stored games, oldest first.

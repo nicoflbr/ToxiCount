@@ -33,6 +33,12 @@ pub struct Config {
     /// Model used for rating.
     #[serde(alias = "claude_modell")]
     pub claude_model: String,
+    /// Who rates the messages: "claude" (Claude Code CLI, subscription) or "ollama" (local model).
+    pub rating_backend: String,
+    /// Address of the local Ollama server.
+    pub ollama_url: String,
+    /// Ollama model, e.g. "qwen3.5:9b" (best local model in our measurement).
+    pub ollama_model: String,
     /// Read the in-game chat with text recognition.
     #[serde(alias = "ocr_aktiv")]
     pub ocr_enabled: bool,
@@ -59,6 +65,8 @@ pub struct Config {
     pub phone_enabled: bool,
     #[serde(alias = "handy_port")]
     pub phone_port: u16,
+    /// Address of the world leaderboard worker (https://...). Empty: the section stays off.
+    pub leaderboard_url: String,
     /// Start position of the overlay in pixels. Negative: measured from the right.
     pub overlay_x: f32,
     pub overlay_y: f32,
@@ -71,6 +79,9 @@ impl Default for Config {
             league_folder: String::new(),
             claude_path: String::new(),
             claude_model: "sonnet".into(),
+            rating_backend: "claude".into(),
+            ollama_url: "http://127.0.0.1:11434".into(),
+            ollama_model: "qwen3.5:9b".into(),
             ocr_enabled: true,
             ocr_regions: BTreeMap::new(),
             ocr_region: None,
@@ -81,6 +92,7 @@ impl Default for Config {
             port: 8770,
             phone_enabled: true,
             phone_port: 8772,
+            leaderboard_url: String::new(),
             overlay_x: -330.0,
             overlay_y: 40.0,
         }

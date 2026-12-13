@@ -39,10 +39,19 @@ Then restart the tool. If rating fails, messages stay pending and are rated late
 
 The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --strict-mcp-config --setting-sources ""`): chat messages come from other players, so instructions hidden in them cannot make it run anything.
 
+### Without a Claude subscription: local model through Ollama
+Set `"rating_backend": "ollama"` in `config.json`. ToxiCount then rates with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`; `ollama_model`, default `qwen3.5:9b`):
+```powershell
+winget install Ollama.Ollama
+ollama pull qwen3.5:9b
+```
+The model needs about 6 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 93 right where Claude Sonnet got 100, with a few false "toxic" alarms on harmless rough sentences and on `[censored]` reading artifacts, and it does not translate foreign insults. It answers about 5 times faster. Claude stays the default.
+
 ## Usage
 - Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
 - **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
 - **Reset statistics** on the statistics page moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
+- **Wrong rating?** In the game details, hover a message and pick the right category (+, =, &minus;, tox). Counts and badges follow the correction; the model's rating stays visible. Every correction is also written to `Documents\ToxiCount\corrections.jsonl` (message, context, model and your rating), a local test and training set that is never uploaded.
 - Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `log.txt`).
 
 ![Game list and details with every rated message](docs/images/game-details.png)
@@ -61,14 +70,17 @@ Milestones for insults collected and positive messages (10, 20, 30, 50, 100, 200
 ## Images on your phone
 ToxiCount serves the exported images in your local Wi-Fi (port 8772, `phone_enabled` / `phone_port` in `config.json`). Every export shows a QR code; **Images on phone** on the statistics page shows a QR code for a gallery of all images. The address contains a random key that changes on every start. Windows may ask once whether to allow ToxiCount in the firewall: allow it for private networks.
 
+## World leaderboard (opt-in)
+The statistics page has a **World leaderboard** section: most insults collected, highest positive share (from 20 games), longest streak of clean games and most positive messages this week. Taking part is off until you agree and choose a display name. Then, per finished game, only numbers are uploaded: positive, negative and toxic counts, win or loss and the start time. Never chat texts, never names of other players, no Riot ID. A random id stays on your PC (`leaderboard.json`) and is the key for your data; **Leave and delete my data** removes everything online. There is no ranking of single other players. The server is a small Cloudflare Worker in [`leaderboard/`](leaderboard/README.md); ToxiCount talks to the address in `leaderboard_url` in `config.json`.
+
 ## Check modes (result in `check.txt` in the data folder)
 | Command | Checks |
 |---|---|
 | `toxicount.exe --client-test` | Connection to the League client |
-| `toxicount.exe --claude-test` | Rating through the Claude CLI |
+| `toxicount.exe --rating-test` | Rating through the configured backend (Claude CLI or Ollama); `--claude-test` still works |
 | `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_last.bmp` |
 | `toxicount.exe --ocr-test-full` | Text recognition on the whole screen |
-| `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` and shows which messages would be counted |
+| `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` through the same steps as a live game (alignment, confirmation, leaked line tails, double readings) and shows which messages would be counted; alt-click pings are marked. Set `TOXICOUNT_OWN_NAME` to your Riot name to filter your own leaked name too |
 | `toxicount.exe --prompt-dump <eval.json> <prompts.json>` | Writes the exact rating prompts for a set of test cases, to compare rating models |
 
 ## Tuning OCR

@@ -37,6 +37,11 @@
   .message.positive { border-color: var(--pos); } .message.negative { border-color: var(--neg); }
   .message.toxic { border-color: var(--tox); background: #24152c; }
   .message .head { font-size: 11px; color: var(--muted); }
+  .fix { float: right; display: none; gap: 3px; }
+  .message:hover .fix { display: flex; }
+  .fix button { font: 11px "Segoe UI", sans-serif; background: #1f2330; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; cursor: pointer; }
+  .fix button:hover { color: var(--text); } .fix button.on { color: var(--accent); border-color: var(--accent); }
+  .corrected { color: var(--accent); }
   .empty { color: var(--muted); padding: 20px; text-align: center; }
   svg text { fill: var(--muted); font-size: 11px; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
@@ -52,6 +57,9 @@
   .medals { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 74px; }
   .medal { cursor: pointer; border-radius: 8px; padding: 2px; } .medal:hover { background: #232838; }
   .goal { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .world { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
+  .world table td { padding: 4px 6px; } .world tr.me td { color: var(--accent); }
+  input.name { background: #14171f; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font: inherit; }
   #share { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; z-index: 10; }
   #share .card { width: 380px; text-align: center; } #share svg.qr { width: 220px; height: 220px; background: #fff; padding: 12px; border-radius: 8px; }
   #share img { max-width: 100%; max-height: 220px; border-radius: 6px; margin-bottom: 10px; }
@@ -91,6 +99,11 @@
   <section>
     <h2>Badges</h2>
     <div class="badges" id="badges"></div>
+  </section>
+
+  <section>
+    <h2>World leaderboard</h2>
+    <div id="world"><div class="card empty">Loading...</div></div>
   </section>
 
   <section>
@@ -254,17 +267,35 @@ function detail() {
   let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
     <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? " · " + pings + " pings ignored" : ""}</span></p>`;
   if (toxic.length) {
-    html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxic.map(message).join("");
+    html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxic.map(m => message(m, g)).join("");
     html += `<h2>All messages</h2>`;
   }
-  html += chat.length ? chat.map(message).join("") : '<div class="empty">No messages</div>';
+  html += chat.length ? chat.map(m => message(m, g)).join("") : '<div class="empty">No messages</div>';
+  html += `<p class="muted" style="font-size:12px">Wrong rating? Hover a message and pick the right one. Corrections are kept in Documents\\ToxiCount\\corrections.jsonl.</p>`;
   el.innerHTML = html;
 }
 
-function message(m) {
+const ratingName = (r, t) => t ? "toxic" : (r || "pending");
+
+function message(m, g) {
   const cls = m.own ? "" : m.toxic ? "toxic" : (m.rating || "");
-  const state = m.own ? "you, not counted" : (m.rating || "pending") + (m.toxic ? " · toxic" : "");
-  return `<div class="message ${cls}"><div class="head">${clock(m.time_ms)} · ${sourceText[m.source] || m.source}${m.sender ? " · " + esc(m.sender) : ""} · ${state}</div>${esc(m.text)}${m.translation ? `<div class="muted">EN: ${esc(m.translation)}</div>` : ""}</div>`;
+  let state = m.own ? "you, not counted" : (m.rating || "pending") + (m.toxic ? " · toxic" : "");
+  if (m.corrected) state += ` · <span class="corrected">corrected (model: ${ratingName(m.corrected.rating, m.corrected.toxic)})</span>`;
+  let fix = "";
+  if (!m.own && m.rating && g) {
+    const now = ratingName(m.rating, m.toxic);
+    fix = `<span class="fix">` + [["positive", "+"], ["neutral", "="], ["negative", "\u2212"], ["toxic", "tox"]].map(([k, label]) =>
+      `<button data-fix="${k}" data-game="${esc(g.id)}" data-uid="${m.uid}" class="${k === now ? "on" : ""}" title="Mark as ${k}">${label}</button>`).join("") + `</span>`;
+  }
+  return `<div class="message ${cls}">${fix}<div class="head">${clock(m.time_ms)} · ${sourceText[m.source] || m.source}${m.sender ? " · " + esc(m.sender) : ""} · ${state}</div>${esc(m.text)}${m.translation ? `<div class="muted">EN: ${esc(m.translation)}</div>` : ""}</div>`;
+}
+
+async function correct(button) {
+  const k = button.dataset.fix;
+  const body = { game: button.dataset.game, uid: Number(button.dataset.uid), rating: k === "toxic" ? "negative" : k, toxic: k === "toxic" };
+  const r = await fetch("/api/correct", { method: "POST", headers: { "X-ToxiCount": "correct" }, body: JSON.stringify(body) });
+  if (!r.ok) { alert("Correction failed: " + await r.text()); return; }
+  load();
 }
 
 function showShare(html) {
@@ -311,6 +342,10 @@ document.addEventListener("click", e => {
   if (e.target.id === "share" || e.target.id === "share-close") { e.preventDefault(); document.getElementById("share").style.display = "none"; }
   if (e.target.id === "phone") { e.preventDefault(); phoneGallery(); }
   if (e.target.id === "reset") { e.preventDefault(); resetStats(e.target); }
+  if (e.target.id === "world-join") { e.preventDefault(); worldAction("join"); }
+  if (e.target.id === "world-leave") { e.preventDefault(); worldAction("leave"); }
+  const f = e.target.closest("button[data-fix]");
+  if (f) correct(f);
 });
 
 // Reset: all games are moved to the archive folder (games-archive), nothing is deleted.
@@ -323,6 +358,58 @@ async function resetStats(button) {
   button.textContent = "Reset done";
   setTimeout(() => button.textContent = "Reset statistics", 4000);
   load();
+}
+
+// World leaderboard: opt-in, only numbers per game are shared (see README).
+let world = null;
+async function loadWorld() {
+  try { world = await (await fetch("/api/world")).json(); } catch (e) { world = null; }
+  // Do not redraw while the player types a name.
+  if (document.activeElement && document.activeElement.id === "world-name") return;
+  drawWorld();
+}
+
+function drawWorld() {
+  const el = document.getElementById("world");
+  if (!world) { el.innerHTML = '<div class="card empty">Not available</div>'; return; }
+  const notSetUp = world.error && world.error.startsWith("not set up");
+  let html = "";
+  if (notSetUp) {
+    el.innerHTML = '<div class="card empty">The world leaderboard is not set up in this version yet.</div>';
+    return;
+  }
+  if (world.joined) {
+    html += `<div class="card" style="margin-bottom:12px">You take part as <b>${esc(world.name)}</b>. Finished games are shared as numbers only.
+      <a class="button danger" href="#" id="world-leave">Leave and delete my data</a></div>`;
+  } else {
+    html += `<div class="card" style="margin-bottom:12px"><b>Join the world leaderboard?</b>
+      <p class="muted">From now on, ToxiCount uploads per finished game only: positive, negative and toxic counts, win or loss, and the game start time, under a name you choose.
+      Never chat texts, never names of other players, no Riot ID. You can leave at any time, which deletes all your data online.</p>
+      <input class="name" id="world-name" maxlength="20" placeholder="Display name (3 to 20 characters)"> <a class="button" href="#" id="world-join">I agree, join</a>
+      <span id="world-msg" class="neg"></span></div>`;
+  }
+  const b = world.board;
+  if (b) {
+    html += `<div class="world">` + b.boards.map(x => `<div class="card"><b>${esc(x.title)}</b>` + (x.rows.length
+      ? `<table>${x.rows.map((r, i) => `<tr class="${world.joined && r.name === world.name ? "me" : ""}"><td class="muted">${i + 1}</td><td>${esc(r.name)}</td><td style="text-align:right">${r.value} ${esc(x.unit)}</td></tr>`).join("")}</table>`
+      : `<div class="empty">No entries yet</div>`) + `</div>`).join("") + `</div>
+      <p class="muted" style="font-size:12px">${b.players} players · ${b.games} games · updated ${clock(b.updated_ms)}</p>`;
+  } else if (world.error) {
+    html += `<div class="card empty">Leaderboard not reachable: ${esc(world.error)}</div>`;
+  }
+  el.innerHTML = html;
+}
+
+async function worldAction(kind) {
+  const body = kind === "join" ? JSON.stringify({ name: document.getElementById("world-name").value }) : "{}";
+  if (kind === "leave" && !confirm("Leave the world leaderboard and delete all your data online?")) return;
+  const r = await fetch("/api/world/" + kind, { method: "POST", headers: { "X-ToxiCount": "world" }, body });
+  if (!r.ok) {
+    const t = await r.text();
+    if (kind === "join") document.getElementById("world-msg").textContent = " " + t; else alert("Failed: " + t);
+    return;
+  }
+  loadWorld();
 }
 
 function draw() { overall(); trend(); compare(); topInsults(); drawBadges(); list(); detail(); }
@@ -340,6 +427,8 @@ async function load() {
 }
 load();
 setInterval(load, 5000);
+loadWorld();
+setInterval(loadWorld, 60000);
 </script>
 </body>
 </html>

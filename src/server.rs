@@ -2,6 +2,7 @@
 
 use crate::engine::Shared;
 use crate::image;
+use std::io::Read as _;
 
 const PAGE: &str = include_str!("../web/index.html");
 const CARD: &str = include_str!("../web/card.html");
@@ -78,6 +79,64 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             match crate::engine::reset_stats(shared) {
                 Ok(n) => (format!("{n} games archived"), 200),
                 Err(e) => (e, 409),
+            }
+        };
+        let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header("Content-Type", "text/plain; charset=utf-8")));
+        return;
+    }
+
+    // Correct a rating: POST {"game", "uid", "rating", "toxic"} with the custom header (see reset).
+    if path == "/api/correct" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "correct");
+        let mut request = request;
+        let (body, status) = if *request.method() != tiny_http::Method::Post || !own {
+            ("forbidden".to_string(), 403)
+        } else {
+            let mut text = String::new();
+            let _ = std::io::Read::take(request.as_reader(), 4096).read_to_string(&mut text);
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            let game = v["game"].as_str().filter(|id| image::valid_id(id));
+            let rating = serde_json::from_value::<crate::store::Rating>(v["rating"].clone()).ok().filter(|r| *r != crate::store::Rating::Ping);
+            match (game, v["uid"].as_u64(), rating) {
+                (Some(g), Some(uid), Some(r)) => match crate::engine::correct(shared, g, uid, r, v["toxic"].as_bool().unwrap_or(false)) {
+                    Ok(()) => ("ok".to_string(), 200),
+                    Err(e) => (e, 404),
+                },
+                _ => ("bad request".to_string(), 400),
+            }
+        };
+        let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header("Content-Type", "text/plain; charset=utf-8")));
+        return;
+    }
+
+    // World leaderboard: status and boards; join and leave with the custom header (see reset).
+    if path == "/api/world" {
+        let st = crate::leaderboard::settings();
+        let (board, error) = match crate::leaderboard::board() {
+            Ok(b) => (b, None),
+            Err(e) => (serde_json::Value::Null, Some(e)),
+        };
+        let body = serde_json::json!({ "joined": st.enabled, "name": st.name, "board": board, "error": error });
+        let _ = request.respond(tiny_http::Response::from_string(body.to_string()).with_header(header("Content-Type", "application/json; charset=utf-8")));
+        return;
+    }
+    if path == "/api/world/join" || path == "/api/world/leave" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "world");
+        let mut request = request;
+        let (body, status) = if *request.method() != tiny_http::Method::Post || !own {
+            ("forbidden".to_string(), 403)
+        } else if path.ends_with("leave") {
+            match crate::leaderboard::leave() {
+                Ok(()) => ("left".to_string(), 200),
+                Err(e) => (e, 502),
+            }
+        } else {
+            let mut text = String::new();
+            let _ = std::io::Read::take(request.as_reader(), 1024).read_to_string(&mut text);
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            match crate::leaderboard::join(v["name"].as_str().unwrap_or("")) {
+                Ok(name) => (name, 200),
+                Err(e) => (e, 400),
             }
         };
         let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header("Content-Type", "text/plain; charset=utf-8")));

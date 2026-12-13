@@ -6,6 +6,7 @@
 //! so it is not verified (localhost only). Everything is read only.
 
 use crate::adapters::ClientMessage;
+use crate::http::dechunk;
 use base64::Engine as _;
 use serde_json::Value;
 use std::io::{Read, Write};
@@ -97,26 +98,6 @@ impl Lcu {
             Ok(body.to_vec())
         }
     }
-}
-
-fn dechunk(mut data: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    loop {
-        let Some(line_end) = data.windows(2).position(|w| w == b"\r\n") else { break };
-        let size_text = String::from_utf8_lossy(&data[..line_end]);
-        let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16).unwrap_or(0);
-        if size == 0 {
-            break;
-        }
-        let start = line_end + 2;
-        if start + size > data.len() {
-            out.extend_from_slice(&data[start..]);
-            break;
-        }
-        out.extend_from_slice(&data[start..start + size]);
-        data = &data[(start + size + 2).min(data.len())..];
-    }
-    out
 }
 
 /// Percent encoding for path segments (conversation ids contain `@`).

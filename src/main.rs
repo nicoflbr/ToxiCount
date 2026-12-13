@@ -8,9 +8,12 @@ mod badges;
 mod claude;
 mod config;
 mod engine;
+mod http;
 mod image;
+mod leaderboard;
 mod ocr;
 mod phone;
+mod rater;
 mod server;
 mod store;
 
@@ -50,6 +53,9 @@ fn main() -> eframe::Result<()> {
         std::thread::spawn(move || server::start(p, s));
         let (p, s) = (cfg.port, shared.clone());
         std::thread::spawn(move || engine::badge_loop(p, s));
+        leaderboard::init(&cfg.leaderboard_url);
+        let s = shared.clone();
+        std::thread::spawn(move || leaderboard::sync_loop(s));
         if cfg.phone_enabled {
             let p = cfg.phone_port;
             std::thread::spawn(move || phone::start(p));
@@ -117,8 +123,9 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             match std::fs::read_to_string(&path) {
                 Err(e) => out += &format!("Cannot read {}: {e}\n", path.display()),
                 Ok(content) => {
-                    // Optional: starting state from a game file (third parameter).
-                    let mut stored: Vec<ocr::Line> = std::env::args()
+                    // Optional: starting state from a game file (third parameter). Its messages
+                    // count as old, so the double reading window does not apply to them.
+                    let mut stored: Vec<ocr::Known> = std::env::args()
                         .nth(3)
                         .and_then(|p| std::fs::read_to_string(p).ok())
                         .and_then(|s| serde_json::from_str::<store::Game>(&s).ok())
@@ -126,30 +133,30 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                             g.messages
                                 .into_iter()
                                 .filter(|m| m.source == "ingame")
-                                .map(|m| ocr::Line { timestamp: String::new(), sender: m.sender, text: m.text })
+                                .map(|m| ocr::Known { sender: m.sender, text: m.text, time_ms: i64::MIN / 2 })
                                 .collect()
                         })
                         .unwrap_or_default();
                     let start = stored.len();
-                    let mut previous_candidates: Vec<ocr::Line> = Vec::new();
+                    // Same path as the live engine (alignment, confirmation, leaked tails, double readings).
+                    let adapter = check_adapter(cfg);
+                    let own_name = std::env::var("TOXICOUNT_OWN_NAME").unwrap_or_default();
+                    let mut tracker = ocr::Tracker::default();
                     for block in content.split("=== ").filter(|b| !b.trim().is_empty()) {
                         let mut lines = block.lines();
                         let time = lines.next().unwrap_or("").trim().to_string();
+                        let now = ocr::history_time_ms(&time).unwrap_or(0);
                         let raw: Vec<ocr::OcrLine> = lines.filter_map(ocr::history_line).collect();
-                        let image = check_adapter(cfg).parse_chat(&raw);
-                        if image.is_empty() {
-                            continue;
-                        }
-                        let matched = ocr::match_lines(&stored, &image);
-                        for (si, text) in matched.improved {
+                        let image = adapter.parse_chat(&raw);
+                        let update = tracker.step(&stored, &image, &own_name, now);
+                        for (si, text) in update.improved {
                             out += &format!("{time}  improved: {} -> {text}\n", stored[si].text);
                             stored[si].text = text;
                         }
-                        let new = ocr::confirmed(&previous_candidates, &matched.new);
-                        previous_candidates = matched.new;
-                        for n in new {
-                            out += &format!("{time}  new: {} : {}\n", n.sender, n.text);
-                            stored.push(n);
+                        for n in update.new {
+                            let ping = if adapter.is_ping(&n.text) { "  (ping)" } else { "" };
+                            out += &format!("{time}  new: {} : {}{ping}\n", n.sender, n.text);
+                            stored.push(ocr::Known { sender: n.sender, text: n.text, time_ms: now });
                         }
                     }
                     out += &format!("\n{} messages counted ({} from the starting state):\n", stored.len(), start);
@@ -190,8 +197,8 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 .unwrap_or(false);
             out += &format!("Autostart entry removed: {}\n", if ok { "ok" } else { "not found" });
         }
-        // Rates sample messages with the Claude CLI (some in other languages, to test the translation).
-        "--claude-test" => {
+        // Rates sample messages with the configured backend (some in other languages, to test the translation).
+        "--claude-test" | "--rating-test" => {
             let samples = [
                 "gg wp, well played", "well that went really good", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn",
                 "?", "nice gank!", "go [censored] yourself", "wow great job jungle, 0 ganks", "are you smurfing",
@@ -199,14 +206,14 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             ];
             let inputs: Vec<claude::Input> =
                 samples.iter().map(|t| claude::Input { source: "ingame".into(), text: t.to_string(), ..Default::default() }).collect();
-            match claude::find(&cfg.claude_path) {
-                None => out += "Claude CLI not found\n",
-                Some(cli) => {
-                    out += &format!("CLI: {}\n", cli.display());
+            match rater::Backend::from_config(cfg) {
+                Err(e) => out += &format!("{e}\n"),
+                Ok(backend) => {
+                    out += &format!("Backend: {}\n", backend.label());
                     let start = std::time::Instant::now();
                     let a = check_adapter(cfg);
                     let info = claude::GameInfo { name: a.name(), hints: a.rating_hints() };
-                    match claude::rate(&cli, &cfg.claude_model, &info, &[], &inputs) {
+                    match backend.rate(&info, &[], &inputs) {
                         Ok(verdicts) => {
                             for (t, v) in samples.iter().zip(verdicts) {
                                 out += &format!("{t:35} => {v:?}\n");
@@ -262,7 +269,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => out += "Unknown mode. Available: --ocr-test, --ocr-test-full, --ocr-replay, --claude-test, --client-test, --install-autostart, --remove-autostart, --watch\n",
+        _ => out += "Unknown mode. Available: --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --watch\n",
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);

@@ -44,6 +44,56 @@ pub fn reset_stats(shared: &Shared) -> Result<usize, String> {
 
 pub type Shared = Arc<Mutex<State>>;
 
+/// Manual correction of a rating from the statistics page. The model's rating is kept in
+/// `corrected`, and every correction is appended to `corrections.jsonl` (test and training
+/// data, stays local). Choosing the model's rating again removes the correction.
+pub fn correct(shared: &Shared, game_id: &str, uid: u64, rating: Rating, toxic: bool) -> Result<(), String> {
+    let toxic = toxic && rating == Rating::Negative;
+    let apply = |game: &mut Game| -> Result<serde_json::Value, String> {
+        let pos = game.messages.iter().position(|m| m.uid == uid).ok_or("message not found")?;
+        let context: Vec<serde_json::Value> = context_before(game, uid)
+            .iter()
+            .map(|c| serde_json::json!({ "source": c.source, "sender": c.sender, "text": c.text, "own": c.own }))
+            .collect();
+        let m = &mut game.messages[pos];
+        if m.own {
+            return Err("own messages are not rated".into());
+        }
+        let model = m.corrected.unwrap_or(store::Original { rating: m.rating, toxic: m.toxic });
+        m.rating = Some(rating);
+        m.toxic = toxic;
+        if !toxic {
+            m.translation = None;
+            m.lang = None;
+        }
+        m.corrected = (model.rating != Some(rating) || model.toxic != toxic).then_some(model);
+        let record = serde_json::json!({
+            "time": chrono::Local::now().to_rfc3339(),
+            "game": game.id, "game_type": game.game, "uid": uid,
+            "context": context,
+            "message": { "source": m.source, "sender": m.sender, "text": m.text, "own": m.own },
+            "model": model, "user": { "rating": rating, "toxic": toxic },
+        });
+        game.save();
+        Ok(record)
+    };
+    let record = {
+        let mut s = shared.lock().unwrap();
+        let s = &mut *s;
+        match s.current.iter_mut().chain(s.last.iter_mut()).find(|g| g.id == game_id) {
+            Some(g) => apply(g)?,
+            None => apply(&mut store::load(game_id).ok_or("game not found")?)?,
+        }
+    };
+    use std::io::Write;
+    let path = crate::config::data_dir().join("corrections.jsonl");
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(f, "{record}");
+    }
+    log(&format!("Rating corrected: game {game_id}, message {uid} -> {rating:?}{}", if toxic { ", toxic" } else { "" }));
+    Ok(())
+}
+
 /// All games in chronological order. Games in memory are newer than the files.
 pub fn all_games_live(shared: &Shared) -> Vec<Game> {
     let (current, last) = {
@@ -263,9 +313,6 @@ pub fn client_loop(cfg: Config, shared: Shared) {
     }
 }
 
-/// Window in which an equal line counts as a double reading instead of a new message.
-const DUPLICATE_MS: i64 = 20_000;
-
 /// Reads the chat region with text recognition at regular intervals during a game.
 pub fn ocr_loop(cfg: Config, shared: Shared) {
     if !cfg.ocr_enabled {
@@ -281,7 +328,7 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         }
     };
     let mut error_logged = false;
-    let mut previous_candidates: Vec<ocr::Line> = Vec::new();
+    let mut tracker = ocr::Tracker::default();
     // Chat format and region come from the adapter of the running game.
     let mut adapter: Option<Box<dyn GameAdapter>> = None;
     loop {
@@ -298,7 +345,7 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         };
         if adapter.as_ref().map(|a| a.id()) != Some(game_id.as_str()) {
             adapter = adapters::create(&game_id);
-            previous_candidates.clear();
+            tracker.reset();
         }
         let Some(a) = adapter.as_deref() else { continue };
         let lines = match reader.read_raw(&adapters::chat_region(&cfg, a)) {
@@ -324,47 +371,27 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         }
         let index: Vec<usize> =
             game.messages.iter().enumerate().filter(|(_, m)| m.source == "ingame").map(|(i, _)| i).collect();
-        let stored: Vec<ocr::Line> = index
+        let known: Vec<ocr::Known> = index
             .iter()
             .map(|&i| &game.messages[i])
-            .map(|m| ocr::Line { timestamp: String::new(), sender: m.sender.clone(), text: m.text.clone() })
+            .map(|m| ocr::Known { sender: m.sender.clone(), text: m.text.clone(), time_ms: m.time_ms })
             .collect();
-        let matched = ocr::match_lines(&stored, &lines);
-        // Known player names: text of the next line leaking in behind a gap often starts with one.
-        let mut senders: Vec<String> = stored.iter().map(|l| ocr::sender_name(&l.sender)).collect();
-        senders.extend(lines.iter().map(|l| ocr::sender_name(&l.sender)));
-        senders.push(ocr::normalize(&own_name));
-        senders.sort();
-        senders.dedup();
+        let now = chrono::Local::now().timestamp_millis();
+        let update = tracker.step(&known, &lines, &own_name, now);
         // Take over more complete readings and have them rated again.
-        let mut corrected = false;
-        for (si, text) in matched.improved {
-            let text = ocr::strip_leaked_tail(&text, &senders);
+        let corrected = !update.improved.is_empty();
+        for (si, text) in update.improved {
             let m = &mut game.messages[index[si]];
-            if ocr::normalize(&text) == ocr::normalize(&m.text) {
-                continue;
-            }
             m.text = text;
             m.rating = None;
             m.toxic = false;
             m.translation = None;
             m.lang = None;
-            corrected = true;
+            m.corrected = None;
         }
-        let candidates = matched.new;
-        let new = ocr::confirmed(&previous_candidates, &candidates);
-        previous_candidates = candidates;
         let mut added = false;
-        for line in &new {
-            let text = ocr::strip_leaked_tail(&line.text, &senders);
-            let now = chrono::Local::now().timestamp_millis();
-            // Safety net against double readings of the same line (chat fading, misread sender).
-            let candidate = ocr::Line { timestamp: String::new(), sender: line.sender.clone(), text: text.clone() };
-            if game.messages.iter().rev().take_while(|m| m.time_ms > now - DUPLICATE_MS).any(|m| {
-                m.source == "ingame" && ocr::duplicate(&ocr::Line { timestamp: String::new(), sender: m.sender.clone(), text: m.text.clone() }, &candidate)
-            }) {
-                continue;
-            }
+        for line in update.new {
+            let text = line.text.clone();
             let key = format!("ocr|{}|{}", line.timestamp, ocr::normalize(&format!("{}{}", line.sender, text)));
             let own = ocr::is_own_sender(&line.sender, &own_name);
             game.add(key, now, "ingame", line.sender.clone(), text.clone(), own);
@@ -395,15 +422,18 @@ fn context_before(game: &Game, uid: u64) -> Vec<claude::Input> {
     out
 }
 
-/// Rates pending messages in batches with the Claude CLI.
+/// Rates pending messages in batches with the configured backend (Claude CLI or Ollama).
 pub fn rating_loop(cfg: Config, shared: Shared) {
-    let Some(cli) = claude::find(&cfg.claude_path) else {
-        let t = "Claude CLI not found (set claude_path in config.json)".to_string();
-        log(&t);
-        shared.lock().unwrap().rating_status = t;
-        return;
+    let backend = match crate::rater::Backend::from_config(&cfg) {
+        Ok(b) => b,
+        Err(t) => {
+            log(&t);
+            shared.lock().unwrap().rating_status = t;
+            return;
+        }
     };
-    log(&format!("Claude CLI: {}", cli.display()));
+    log(&format!("Rating with {}", backend.label()));
+    let batch = backend.batch_size();
     shared.lock().unwrap().rating_status = "Rating ready".into();
     let mut attempts: HashMap<(String, u64), u32> = HashMap::new();
     let mut pause_until = Instant::now();
@@ -425,7 +455,7 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                         context = context_before(game, m.uid);
                         job_game = game.game.clone();
                     }
-                    if job.len() < 25 && game.game == job_game {
+                    if job.len() < batch && game.game == job_game {
                         job.push((game.id.clone(), m.uid, input(m)));
                     }
                 }
@@ -442,7 +472,7 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                 .into_iter()
                 .find(|g| g.counts().pending > 0 && Some(&g.id) != current_id.as_ref() && Some(&g.id) != last_id.as_ref())
             {
-                for m in game.messages.iter().filter(|m| m.rating.is_none() && !m.own).take(25) {
+                for m in game.messages.iter().filter(|m| m.rating.is_none() && !m.own).take(batch) {
                     if job.is_empty() {
                         context = context_before(&game, m.uid);
                         job_game = game.game.clone();
@@ -462,15 +492,11 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
         let adapter = adapters::create(&job_game).or_else(|| adapters::create("lol"));
         let info = adapter.as_deref().map(|a| claude::GameInfo { name: a.name(), hints: a.rating_hints() });
         let info = info.unwrap_or(claude::GameInfo { name: "an online game", hints: "" });
-        let verdicts = match claude::rate(&cli, &cfg.claude_model, &info, &context, &inputs) {
+        let verdicts = match backend.rate(&info, &context, &inputs) {
             Ok(v) => v,
             Err(e) => {
                 log(&format!("Rating failed: {e}"));
-                let short = if e.contains("authenticate") || e.contains("login") {
-                    "Claude token missing, see README (setup-token)".to_string()
-                } else {
-                    e
-                };
+                let short = backend.short_error(&e);
                 shared.lock().unwrap().rating_status = format!("Rating paused: {short}");
                 pause_until = Instant::now() + Duration::from_secs(30);
                 continue;

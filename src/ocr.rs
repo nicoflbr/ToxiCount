@@ -406,6 +406,88 @@ pub fn confirmed(previous_candidates: &[Line], new: &[Line]) -> Vec<Line> {
         .collect()
 }
 
+/// Window in which an equal line counts as a double reading instead of a new message.
+pub const DUPLICATE_MS: i64 = 20_000;
+
+/// A stored in-game message as the tracker sees it.
+#[derive(Debug, Clone)]
+pub struct Known {
+    pub sender: String,
+    pub text: String,
+    pub time_ms: i64,
+}
+
+/// Changes from one chat image.
+#[derive(Debug, Default)]
+pub struct Update {
+    /// (index in `known`, better text), only when the text really changed.
+    pub improved: Vec<(usize, String)>,
+    /// Confirmed new messages, leaked tails already removed, double readings dropped.
+    pub new: Vec<Line>,
+}
+
+/// The whole path from one chat image to changes, shared by the live engine and
+/// `--ocr-replay`: alignment with the stored messages, more complete readings,
+/// confirmation over two images, leaked tails and the safety net against double readings.
+#[derive(Default)]
+pub struct Tracker {
+    previous_candidates: Vec<Line>,
+}
+
+impl Tracker {
+    pub fn reset(&mut self) {
+        self.previous_candidates.clear();
+    }
+
+    pub fn step(&mut self, known: &[Known], image: &[Line], own_name: &str, now_ms: i64) -> Update {
+        if image.is_empty() {
+            return Update::default();
+        }
+        let stored: Vec<Line> =
+            known.iter().map(|k| Line { timestamp: String::new(), sender: k.sender.clone(), text: k.text.clone() }).collect();
+        let matched = match_lines(&stored, image);
+        // Known player names: text of the next line leaking in behind a gap often starts with one.
+        let mut senders: Vec<String> = stored.iter().chain(image.iter()).map(|l| sender_name(&l.sender)).collect();
+        senders.push(normalize(own_name));
+        senders.sort();
+        senders.dedup();
+
+        let mut out = Update::default();
+        for (si, text) in matched.improved {
+            let text = strip_leaked_tail(&text, &senders);
+            if normalize(&text) != normalize(&stored[si].text) {
+                out.improved.push((si, text));
+            }
+        }
+        let new = confirmed(&self.previous_candidates, &matched.new);
+        self.previous_candidates = matched.new;
+        // Recent lines for the safety net, including those added in this step.
+        let mut recent: Vec<Line> = known
+            .iter()
+            .zip(&stored)
+            .filter(|(k, _)| k.time_ms > now_ms - DUPLICATE_MS)
+            .map(|(_, l)| l.clone())
+            .collect();
+        for line in new {
+            let candidate = Line { text: strip_leaked_tail(&line.text, &senders), ..line };
+            if recent.iter().any(|r| duplicate(r, &candidate)) {
+                continue;
+            }
+            recent.push(candidate.clone());
+            out.new.push(candidate);
+        }
+        out
+    }
+}
+
+/// Time of day of an `ocr_history.txt` block ("14:03:22.517") in milliseconds.
+pub fn history_time_ms(time: &str) -> Option<i64> {
+    let (hms, ms) = time.trim().split_once('.').unwrap_or((time.trim(), "0"));
+    let mut parts = hms.split(':').map(|p| p.parse::<i64>().ok());
+    let (h, m, s) = (parts.next()??, parts.next()??, parts.next()??);
+    Some(((h * 60 + m) * 60 + s) * 1000 + ms.parse::<i64>().ok()?)
+}
+
 /// Comparison key: lowercase letters and digits only.
 pub fn normalize(s: &str) -> String {
     s.chars().filter(|c| c.is_alphanumeric()).flat_map(|c| c.to_lowercase()).collect()
@@ -519,6 +601,34 @@ mod tests {
         assert!(!is_own_sender("Stizza90 (Vayne)", "Shaclowns"));
         assert!(!is_own_sender("Sh", "Shaclowns"));
         assert!(!is_own_sender("Shaclowns (Shaco)", ""));
+    }
+
+    #[test]
+    fn tracker_filters_like_the_engine() {
+        let k = |s: &str, t: &str, time_ms: i64| Known { sender: s.into(), text: t.into(), time_ms };
+        let mut tr = Tracker::default();
+        let image = [l("Pyrybotm (Zed)", "would have done with you in it"), l("Stizza90 (Vayne)", "LEAVE HIM OMG [censored] Stizza90")];
+        // First image: candidates only.
+        assert!(tr.step(&[], &image, "Shaclowns", 0).new.is_empty());
+        // Second image: confirmed, leaked tail removed.
+        let u = tr.step(&[], &image, "Shaclowns", 1500);
+        assert_eq!(u.new.iter().map(|n| n.text.as_str()).collect::<Vec<_>>(), ["would have done with you in it", "LEAVE HIM OMG"]);
+        // A misread sender of a stored line shortly after is dropped as a double reading.
+        let known = [k("Pyrybotm (Zed)", "would have done with you in it", 1500)];
+        let misread = [l("xx", "unrelated line here"), l("ed)", "would have done with you in it")];
+        let mut tr = Tracker::default();
+        tr.step(&known, &misread, "", 2000);
+        assert!(tr.step(&known, &misread, "", 3000).new.iter().all(|n| n.sender != "ed)"));
+        // Outside the window it would count again.
+        let mut tr = Tracker::default();
+        tr.step(&known, &misread, "", 60_000);
+        assert!(tr.step(&known, &misread, "", 61_000).new.iter().any(|n| n.sender == "ed)"));
+    }
+
+    #[test]
+    fn history_time() {
+        assert_eq!(history_time_ms("14:03:22.517"), Some(((14 * 60 + 3) * 60 + 22) * 1000 + 517));
+        assert_eq!(history_time_ms("x"), None);
     }
 
     #[test]
