@@ -104,9 +104,9 @@ impl Backend {
     }
 }
 
-/// Local models in order of preference: our fine-tuned model first (see README), then the
-/// best untuned ones from our measurement.
-pub const PREFERRED_MODELS: &[&str] = &["toxicount-qwen4b", "qwen3.5:9b", "qwen3.5:4b"];
+/// Local models in order of preference: our fine-tuned model first (published on ollama.com,
+/// see README), then the best untuned ones from our measurement.
+pub const PREFERRED_MODELS: &[&str] = &["nicoflbr/toxicount-qwen4b", "toxicount-qwen4b", "qwen3.5:9b", "qwen3.5:4b"];
 
 /// What the player chose: who rates, and whether the local model steps in when Claude fails.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

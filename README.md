@@ -40,12 +40,12 @@ Then restart the tool. If rating fails, messages stay pending and are rated late
 The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --strict-mcp-config --setting-sources ""`): chat messages come from other players, so instructions hidden in them cannot make it run anything.
 
 ### Without a Claude subscription: local model through Ollama
-ToxiCount can also rate with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`):
+ToxiCount can also rate with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`). Recommended is the model fine-tuned for ToxiCount, [`nicoflbr/toxicount-qwen4b`](https://ollama.com/nicoflbr/toxicount-qwen4b) (based on Qwen3.5 4B, Apache 2.0):
 ```powershell
 winget install Ollama.Ollama
-ollama pull qwen3.5:9b
+ollama pull nicoflbr/toxicount-qwen4b
 ```
-`qwen3.5:9b` needs about 6 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 93 right where Claude Sonnet got 100, with a few false "toxic" alarms on harmless rough sentences and on `[censored]` reading artifacts, and it does not translate foreign insults. It answers about 5 times faster. A model fine-tuned for ToxiCount (`toxicount-qwen4b`, 95 of 105, no false alarms, about 5 GB) is preferred when installed; it is not published yet.
+It needs about 5 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 95 right where Claude Sonnet got 100, with no false "toxic" alarms, at about 0.3 seconds per message. It does not translate foreign insults. The untuned `qwen3.5:9b` also works (93 of 105, a few false alarms).
 
 ### Choosing, and the local fallback
 Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (no token, expired token, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.

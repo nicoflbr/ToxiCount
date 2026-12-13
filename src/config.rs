@@ -39,7 +39,7 @@ pub struct Config {
     pub rating_fallback: bool,
     /// Address of the local Ollama server.
     pub ollama_url: String,
-    /// Ollama model, e.g. "qwen3.5:9b" (best local model in our measurement).
+    /// Ollama model, e.g. "nicoflbr/toxicount-qwen4b" (fine-tuned for ToxiCount, best local model in our measurement).
     pub ollama_model: String,
     /// Read the in-game chat with text recognition.
     #[serde(alias = "ocr_aktiv")]
@@ -84,7 +84,7 @@ impl Default for Config {
             rating_backend: "claude".into(),
             rating_fallback: true,
             ollama_url: "http://127.0.0.1:11434".into(),
-            ollama_model: "qwen3.5:9b".into(),
+            ollama_model: "nicoflbr/toxicount-qwen4b".into(),
             ocr_enabled: true,
             ocr_regions: BTreeMap::new(),
             ocr_region: None,
