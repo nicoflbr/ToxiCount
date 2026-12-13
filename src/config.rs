@@ -35,6 +35,8 @@ pub struct Config {
     pub claude_model: String,
     /// Who rates the messages: "claude" (Claude Code CLI, subscription) or "ollama" (local model).
     pub rating_backend: String,
+    /// When Claude is not available (no token, error, timeout), rate with the local Ollama model instead.
+    pub rating_fallback: bool,
     /// Address of the local Ollama server.
     pub ollama_url: String,
     /// Ollama model, e.g. "qwen3.5:9b" (best local model in our measurement).
@@ -80,6 +82,7 @@ impl Default for Config {
             claude_path: String::new(),
             claude_model: "sonnet".into(),
             rating_backend: "claude".into(),
+            rating_fallback: true,
             ollama_url: "http://127.0.0.1:11434".into(),
             ollama_model: "qwen3.5:9b".into(),
             ocr_enabled: true,
@@ -142,6 +145,26 @@ pub fn load() -> Config {
     // Always write back, so new fields show up.
     if let Ok(s) = serde_json::to_string_pretty(&cfg) {
         let _ = std::fs::write(&path, s);
+    }
+    cfg
+}
+
+/// Reads `config.json` without writing it back (for settings that change while running).
+pub fn read() -> Config {
+    std::fs::read_to_string(data_dir().join("config.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Whether `config.json` exists yet (first start: show the setup window).
+pub fn exists() -> bool {
+    data_dir().join("config.json").is_file()
+}
+
+/// Changes settings in `config.json` (read, change, write), e.g. from the setup window or the statistics page.
+pub fn update(change: impl FnOnce(&mut Config)) -> Config {
+    let mut cfg = load();
+    change(&mut cfg);
+    if let Ok(s) = serde_json::to_string_pretty(&cfg) {
+        let _ = std::fs::write(data_dir().join("config.json"), s);
     }
     cfg
 }

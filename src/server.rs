@@ -109,6 +109,34 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
         return;
     }
 
+    // Rating backend: what is available, the recommendation and the current choice.
+    if path == "/api/rating" && *request.method() == tiny_http::Method::Get {
+        let cfg = crate::config::read();
+        let body = serde_json::json!({ "choice": crate::rater::Choice::from_config(&cfg), "status": crate::rater::detect(&cfg) });
+        let _ = request.respond(tiny_http::Response::from_string(body.to_string()).with_header(header("Content-Type", "application/json; charset=utf-8")));
+        return;
+    }
+    if path == "/api/rating" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "rating");
+        let mut request = request;
+        let mut text = String::new();
+        let _ = std::io::Read::take(request.as_reader(), 1024).read_to_string(&mut text);
+        let choice = serde_json::from_str::<crate::rater::Choice>(&text)
+            .ok()
+            .filter(|c| (c.backend == "claude" || c.backend == "ollama") && !c.ollama_model.trim().is_empty() && c.ollama_model.len() < 100);
+        let (body, status) = match (own, choice) {
+            (false, _) => ("forbidden", 403),
+            (true, None) => ("bad request", 400),
+            (true, Some(c)) => {
+                c.save();
+                crate::config::log(&format!("Rating choice changed: {c:?}"));
+                ("ok", 200)
+            }
+        };
+        let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status));
+        return;
+    }
+
     // World leaderboard: status and boards; join and leave with the custom header (see reset).
     if path == "/api/world" {
         let st = crate::leaderboard::settings();
@@ -116,7 +144,7 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             Ok(b) => (b, None),
             Err(e) => (serde_json::Value::Null, Some(e)),
         };
-        let body = serde_json::json!({ "joined": st.enabled, "name": st.name, "board": board, "error": error });
+        let body = serde_json::json!({ "joined": st.enabled, "registered": st.registered, "name": st.name, "server_error": st.last_error, "board": board, "error": error });
         let _ = request.respond(tiny_http::Response::from_string(body.to_string()).with_header(header("Content-Type", "application/json; charset=utf-8")));
         return;
     }
@@ -134,7 +162,7 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             let mut text = String::new();
             let _ = std::io::Read::take(request.as_reader(), 1024).read_to_string(&mut text);
             let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
-            match crate::leaderboard::join(v["name"].as_str().unwrap_or("")) {
+            match crate::leaderboard::opt_in(v["name"].as_str().unwrap_or("")) {
                 Ok(name) => (name, 200),
                 Err(e) => (e, 400),
             }

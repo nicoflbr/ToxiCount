@@ -422,27 +422,44 @@ fn context_before(game: &Game, uid: u64) -> Vec<claude::Input> {
     out
 }
 
-/// Rates pending messages in batches with the configured backend (Claude CLI or Ollama).
+/// Rates pending messages in batches. Backend and fallback come from config.json and can be
+/// changed while running (setup window, statistics page). When Claude fails and the local
+/// fallback is on, the local model rates for the next 5 minutes, then Claude is tried again.
 pub fn rating_loop(cfg: Config, shared: Shared) {
-    let backend = match crate::rater::Backend::from_config(&cfg) {
-        Ok(b) => b,
-        Err(t) => {
-            log(&t);
-            shared.lock().unwrap().rating_status = t;
-            return;
-        }
-    };
-    log(&format!("Rating with {}", backend.label()));
-    let batch = backend.batch_size();
-    shared.lock().unwrap().rating_status = "Rating ready".into();
+    let mut choice: Option<crate::rater::Choice> = None;
+    let mut rater = crate::rater::Rater { primary: Err(String::new()), fallback: None };
     let mut attempts: HashMap<(String, u64), u32> = HashMap::new();
     let mut pause_until = Instant::now();
+    let mut primary_down_until = Instant::now();
     let mut last_archive_check = Instant::now() - Duration::from_secs(3600);
     loop {
         std::thread::sleep(Duration::from_secs(2));
+        let current = crate::rater::Choice::from_config(&crate::config::read());
+        if choice.as_ref() != Some(&current) {
+            rater = crate::rater::Rater::new(&cfg, &current);
+            let text = match (&rater.primary, &rater.fallback) {
+                (Ok(p), Some(f)) => format!("Rating with {}, fallback {}", p.label(), f.label()),
+                (Ok(p), None) => format!("Rating with {}", p.label()),
+                (Err(e), Some(f)) => format!("{e}; rating with fallback {}", f.label()),
+                (Err(e), None) => e.clone(),
+            };
+            log(&text);
+            shared.lock().unwrap().rating_status = if rater.primary.is_ok() || rater.fallback.is_some() { "Rating ready".into() } else { text };
+            choice = Some(current);
+            primary_down_until = Instant::now();
+            pause_until = Instant::now();
+        }
         if Instant::now() < pause_until {
             continue;
         }
+        // The primary backend, unless it failed recently and a fallback exists.
+        let use_fallback = rater.fallback.is_some() && (rater.primary.is_err() || Instant::now() < primary_down_until);
+        let backend = match (&rater.primary, &rater.fallback) {
+            (_, Some(f)) if use_fallback => f,
+            (Ok(p), _) => p,
+            (Err(_), _) => continue,
+        };
+        let batch = backend.batch_size();
         // 1. Pending messages from the running and the last game.
         let (mut job, mut from_archive): (Vec<(String, u64, claude::Input)>, Option<Game>) = (Vec::new(), None);
         let mut context = Vec::new();
@@ -495,8 +512,14 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
         let verdicts = match backend.rate(&info, &context, &inputs) {
             Ok(v) => v,
             Err(e) => {
-                log(&format!("Rating failed: {e}"));
+                log(&format!("Rating failed ({}): {e}", backend.label()));
                 let short = backend.short_error(&e);
+                if !use_fallback && rater.fallback.is_some() {
+                    // Claude failed: the local model takes over right away.
+                    primary_down_until = Instant::now() + Duration::from_secs(300);
+                    shared.lock().unwrap().rating_status = format!("Rating locally (Claude: {short})");
+                    continue;
+                }
                 shared.lock().unwrap().rating_status = format!("Rating paused: {short}");
                 pause_until = Instant::now() + Duration::from_secs(30);
                 continue;
@@ -542,6 +565,6 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                 apply(game, &mut attempts);
             }
         }
-        shared.lock().unwrap().rating_status = "Rating ready".into();
+        shared.lock().unwrap().rating_status = if use_fallback { "Rating ready (local fallback)".into() } else { "Rating ready".into() };
     }
 }

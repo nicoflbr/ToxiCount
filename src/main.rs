@@ -15,6 +15,7 @@ mod ocr;
 mod phone;
 mod rater;
 mod server;
+mod setup;
 mod store;
 
 use eframe::egui;
@@ -28,6 +29,18 @@ fn main() -> eframe::Result<()> {
         let _ = windows::Win32::UI::HiDpi::SetProcessDpiAwarenessContext(
             windows::Win32::UI::HiDpi::DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
         );
+    }
+    let first_start = !config::exists();
+    let cfg = config::load();
+    let mode = std::env::args().nth(1);
+    if mode.as_deref() == Some("--setup") {
+        return setup::run(&cfg);
+    }
+    // First start by hand (not by the autostart watcher): ask the setup questions first.
+    if first_start && mode.is_none() && std::env::var("TOXICOUNT_AUTO").is_err() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::process::Command::new(exe).arg("--setup").status();
+        }
     }
     let cfg = config::load();
     if std::env::args().nth(1).as_deref() == Some("--watch") {
@@ -168,27 +181,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
         }
         // Autostart: copies the program to the data folder and registers the watcher under
         // HKCU\...\Run. The watcher starts ToxiCount as soon as the League client is running.
-        "--install-autostart" => {
-            let target_dir = config::data_dir().join("app");
-            let _ = std::fs::create_dir_all(&target_dir);
-            let target = target_dir.join("toxicount.exe");
-            let source = std::env::current_exe().unwrap_or_default();
-            if source != target {
-                if let Err(e) = std::fs::copy(&source, &target) {
-                    out += &format!("Cannot copy program (is ToxiCount running from there?): {e}\n");
-                }
-            }
-            let value = format!("\"{}\" --watch", target.display());
-            let ok = std::process::Command::new("reg")
-                .args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/t", "REG_SZ", "/d", &value, "/f"])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            out += &format!("Autostart entry: {}\nProgram: {}\n", if ok { "ok" } else { "FAILED" }, target.display());
-            if ok && std::process::Command::new(&target).arg("--watch").spawn().is_ok() {
-                out += "Watcher started.\n";
-            }
-        }
+        "--install-autostart" => out += &install_autostart(),
         "--remove-autostart" => {
             let ok = std::process::Command::new("reg")
                 .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/f"])
@@ -274,10 +267,36 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => out += "Unknown mode. Available: --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --watch\n",
+        _ => out += "Unknown mode. Available: --setup, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --watch\n",
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);
+}
+
+/// Autostart: copies the program to the data folder and registers the watcher under
+/// HKCU\...\Run. The watcher starts ToxiCount as soon as the League client is running.
+pub fn install_autostart() -> String {
+    let mut out = String::new();
+    let target_dir = config::data_dir().join("app");
+    let _ = std::fs::create_dir_all(&target_dir);
+    let target = target_dir.join("toxicount.exe");
+    let source = std::env::current_exe().unwrap_or_default();
+    if source != target {
+        if let Err(e) = std::fs::copy(&source, &target) {
+            out += &format!("Cannot copy program (is ToxiCount running from there?): {e}\n");
+        }
+    }
+    let value = format!("\"{}\" --watch", target.display());
+    let ok = std::process::Command::new("reg")
+        .args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/t", "REG_SZ", "/d", &value, "/f"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    out += &format!("Autostart entry: {}\nProgram: {}\n", if ok { "ok" } else { "FAILED" }, target.display());
+    if ok && std::process::Command::new(&target).arg("--watch").spawn().is_ok() {
+        out += "Watcher started.\n";
+    }
+    out
 }
 
 /// Screen size in logical points (for the overlay position).

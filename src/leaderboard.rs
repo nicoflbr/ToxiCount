@@ -21,6 +21,10 @@ pub struct Settings {
     pub name: String,
     /// Games ending after this time are shared (consent given then).
     pub joined_ms: i64,
+    /// The server knows the player (consent can be given before the server is set up).
+    pub registered: bool,
+    /// Last problem with the server, shown on the statistics page.
+    pub last_error: String,
     /// Uploaded games and what was sent, to send changes (e.g. corrections) again.
     pub uploaded: BTreeMap<String, String>,
 }
@@ -66,26 +70,58 @@ fn post(path: &str, body: &serde_json::Value) -> Result<serde_json::Value, Strin
     Ok(v)
 }
 
-pub fn join(name: &str) -> Result<String, String> {
+/// Consent with a display name. Stored locally first, so it also works from the setup window
+/// before the leaderboard server exists; registration follows as soon as it is reachable.
+pub fn opt_in(name: &str) -> Result<String, String> {
+    let name = name.trim().split_whitespace().collect::<Vec<_>>().join(" ");
+    let valid = (3..=20).contains(&name.chars().count()) && name.chars().all(|c| c.is_alphanumeric() || " _.-".contains(c));
+    if !valid {
+        return Err("Name: 3 to 20 letters, digits, space, _ . -".into());
+    }
     let mut s = settings();
     if s.id.is_empty() {
         s.id = random_id()?;
     }
-    let v = post("/api/join", &serde_json::json!({ "id": s.id, "name": name }))?;
-    s.name = v["name"].as_str().unwrap_or(name).to_string();
     if !s.enabled {
         s.enabled = true;
         s.joined_ms = chrono::Local::now().timestamp_millis();
     }
+    if s.name != name {
+        s.name = name.clone();
+        s.registered = false;
+    }
     save(&s);
-    log(&format!("World leaderboard joined as {}", s.name));
-    Ok(s.name)
+    if url().is_some() {
+        register()?;
+    }
+    Ok(name)
+}
+
+/// Registers (or renames) the player on the server.
+fn register() -> Result<(), String> {
+    let mut s = settings();
+    match post("/api/join", &serde_json::json!({ "id": s.id, "name": s.name })) {
+        Ok(v) => {
+            s.name = v["name"].as_str().unwrap_or(&s.name).to_string();
+            s.registered = true;
+            s.last_error.clear();
+            save(&s);
+            log(&format!("World leaderboard joined as {}", s.name));
+            Ok(())
+        }
+        Err(e) => {
+            s.last_error = e.clone();
+            save(&s);
+            Err(e)
+        }
+    }
 }
 
 /// Deletes all data online, then stops sharing.
 pub fn leave() -> Result<(), String> {
     let s = settings();
-    if !s.id.is_empty() {
+    // Without registration nothing is online yet.
+    if !s.id.is_empty() && s.registered {
         post("/api/leave", &serde_json::json!({ "id": s.id }))?;
     }
     save(&Settings::default());
@@ -127,6 +163,12 @@ pub fn sync_loop(shared: Shared) {
         if !s.enabled || url().is_none() {
             continue;
         }
+        if !s.registered {
+            if register().is_err() {
+                continue;
+            }
+            s = settings();
+        }
         let running = shared.lock().unwrap().current.as_ref().map(|g| g.id.clone());
         let todo: Vec<(String, serde_json::Value)> = crate::engine::all_games_live(&shared)
             .iter()
@@ -147,10 +189,14 @@ pub fn sync_loop(shared: Shared) {
                 save(&s);
                 log(&format!("World leaderboard: {} games uploaded", todo.len()));
                 last_error.clear();
+                s.last_error.clear();
+                save(&s);
             }
             Err(e) => {
                 if e != last_error {
                     log(&format!("World leaderboard upload failed: {e}"));
+                    s.last_error = e.clone();
+                    save(&s);
                     last_error = e;
                 }
             }

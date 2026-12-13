@@ -102,6 +102,11 @@
   </section>
 
   <section>
+    <h2>Rating</h2>
+    <div class="card" id="rating"><div class="empty">Loading...</div></div>
+  </section>
+
+  <section>
     <h2>World leaderboard</h2>
     <div id="world"><div class="card empty">Loading...</div></div>
   </section>
@@ -342,6 +347,11 @@ document.addEventListener("click", e => {
   if (e.target.id === "share" || e.target.id === "share-close") { e.preventDefault(); document.getElementById("share").style.display = "none"; }
   if (e.target.id === "phone") { e.preventDefault(); phoneGallery(); }
   if (e.target.id === "reset") { e.preventDefault(); resetStats(e.target); }
+  if (e.target.id === "rating-rec") { e.preventDefault(); saveRating(JSON.parse(document.getElementById("rating").dataset.rec)); }
+  if (e.target.id === "rating-save") {
+    e.preventDefault();
+    saveRating({ backend: document.querySelector('input[name="backend"]:checked').value, fallback: document.getElementById("fallback").checked, ollama_model: document.getElementById("model").value });
+  }
   if (e.target.id === "world-join") { e.preventDefault(); worldAction("join"); }
   if (e.target.id === "world-leave") { e.preventDefault(); worldAction("leave"); }
   const f = e.target.closest("button[data-fix]");
@@ -360,6 +370,36 @@ async function resetStats(button) {
   load();
 }
 
+// Rating: who rates the messages, with what is installed and our recommendation.
+async function loadRating() {
+  const el = document.getElementById("rating");
+  let r;
+  try { r = await (await fetch("/api/rating")).json(); } catch (e) { el.innerHTML = '<div class="empty">Not available</div>'; return; }
+  const st = r.status, c = r.choice, rec = st.recommended;
+  const ok = (b, t) => `<span class="${b ? "pos" : "muted"}">${b ? "\u2713" : "\u2717"} ${t}</span>`;
+  const models = [...new Set([...st.ollama_models, c.ollama_model])];
+  const recText = rec.backend === "claude" ? "Claude" + (rec.fallback ? ", local fallback " + rec.ollama_model : "") : "Local model " + rec.ollama_model;
+  const same = rec.backend === c.backend && rec.fallback === c.fallback && rec.ollama_model === c.ollama_model;
+  el.innerHTML = `
+    <p>${ok(st.claude_cli, "Claude Code installed")} · ${ok(st.claude_token, "Claude token set up")} · ${ok(st.ollama_running, "Ollama running")}${st.ollama_running ? ` (${st.ollama_models.length} models)` : ""}</p>
+    <p><b>Recommended:</b> ${esc(recText)} <span class="muted">${esc(st.reason)}</span>${same ? ' <span class="pos">(in use)</span>' : ' <a class="button" href="#" id="rating-rec">Use recommendation</a>'}</p>
+    <p>
+      <label><input type="radio" name="backend" value="claude" ${c.backend === "claude" ? "checked" : ""}> Claude (subscription, most accurate)</label>
+      &nbsp; <label><input type="radio" name="backend" value="ollama" ${c.backend === "ollama" ? "checked" : ""}> Local model (Ollama, no subscription)</label>
+    </p>
+    <p><label><input type="checkbox" id="fallback" ${c.fallback ? "checked" : ""}> Use the local model when Claude is not available</label>
+      &nbsp; Local model: <select id="model" class="name">${models.map(m => `<option ${m === c.ollama_model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
+      <a class="button" href="#" id="rating-save">Save</a> <span id="rating-msg" class="muted"></span></p>`;
+  el.dataset.rec = JSON.stringify(rec);
+}
+
+async function saveRating(choice) {
+  const r = await fetch("/api/rating", { method: "POST", headers: { "X-ToxiCount": "rating" }, body: JSON.stringify(choice) });
+  if (!r.ok) { document.getElementById("rating-msg").textContent = "Saving failed"; return; }
+  await loadRating();
+  document.getElementById("rating-msg").textContent = "Saved, active in a few seconds";
+}
+
 // World leaderboard: opt-in, only numbers per game are shared (see README).
 let world = null;
 async function loadWorld() {
@@ -374,12 +414,10 @@ function drawWorld() {
   if (!world) { el.innerHTML = '<div class="card empty">Not available</div>'; return; }
   const notSetUp = world.error && world.error.startsWith("not set up");
   let html = "";
-  if (notSetUp) {
-    el.innerHTML = '<div class="card empty">The world leaderboard is not set up in this version yet.</div>';
-    return;
-  }
   if (world.joined) {
-    html += `<div class="card" style="margin-bottom:12px">You take part as <b>${esc(world.name)}</b>. Finished games are shared as numbers only.
+    const state = notSetUp ? " The leaderboard server is not available yet; your games are shared once it is."
+      : !world.registered ? ` Not registered yet${world.server_error ? ": " + esc(world.server_error) : ""}.` : "";
+    html += `<div class="card" style="margin-bottom:12px">You take part as <b>${esc(world.name)}</b>. Finished games are shared as numbers only.${state}
       <a class="button danger" href="#" id="world-leave">Leave and delete my data</a></div>`;
   } else {
     html += `<div class="card" style="margin-bottom:12px"><b>Join the world leaderboard?</b>
@@ -388,13 +426,14 @@ function drawWorld() {
       <input class="name" id="world-name" maxlength="20" placeholder="Display name (3 to 20 characters)"> <a class="button" href="#" id="world-join">I agree, join</a>
       <span id="world-msg" class="neg"></span></div>`;
   }
+  if (notSetUp) html += '<div class="card empty">The world leaderboard server is not available yet.</div>';
   const b = world.board;
   if (b) {
     html += `<div class="world">` + b.boards.map(x => `<div class="card"><b>${esc(x.title)}</b>` + (x.rows.length
       ? `<table>${x.rows.map((r, i) => `<tr class="${world.joined && r.name === world.name ? "me" : ""}"><td class="muted">${i + 1}</td><td>${esc(r.name)}</td><td style="text-align:right">${r.value} ${esc(x.unit)}</td></tr>`).join("")}</table>`
       : `<div class="empty">No entries yet</div>`) + `</div>`).join("") + `</div>
       <p class="muted" style="font-size:12px">${b.players} players · ${b.games} games · updated ${clock(b.updated_ms)}</p>`;
-  } else if (world.error) {
+  } else if (world.error && !notSetUp) {
     html += `<div class="card empty">Leaderboard not reachable: ${esc(world.error)}</div>`;
   }
   el.innerHTML = html;
@@ -429,6 +468,7 @@ load();
 setInterval(load, 5000);
 loadWorld();
 setInterval(loadWorld, 60000);
+loadRating();
 </script>
 </body>
 </html>

@@ -181,6 +181,11 @@ fn oauth_token() -> Option<String> {
         .clone()
 }
 
+/// Whether the long-lived token for the CLI is set up.
+pub fn has_token() -> bool {
+    oauth_token().is_some()
+}
+
 /// Calls the CLI. Usually takes a few seconds.
 pub fn rate(cli: &PathBuf, model: &str, game: &GameInfo, context: &[Input], messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
     if messages.is_empty() {

@@ -10,8 +10,8 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 
 ## Download and install (beta)
 1. Download `toxicount-<version>-windows-x64.zip` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and unzip it anywhere.
-2. Requirements: Windows 10/11, Microsoft Edge (for the image export), and the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup).
-3. Start `toxicount.exe`, or run `toxicount.exe --install-autostart` once to start it automatically with League.
+2. Requirements: Windows 10/11, Microsoft Edge (for the image export), and either the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup) or [Ollama](https://ollama.com) with a local model.
+3. Start `toxicount.exe`. On the first start a short setup asks three things: who rates the messages (it checks what is installed and recommends a choice), whether you want to join the world leaderboard (with a display name), and whether ToxiCount should start automatically with League. Open it again any time with `toxicount.exe --setup`.
 4. Set League to borderless or windowed mode so the in-game chat can be read.
 
 This is a beta: expect rough edges, especially with OCR on unusual resolutions or chat sizes. Please report problems as GitHub issues.
@@ -40,12 +40,15 @@ Then restart the tool. If rating fails, messages stay pending and are rated late
 The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --strict-mcp-config --setting-sources ""`): chat messages come from other players, so instructions hidden in them cannot make it run anything.
 
 ### Without a Claude subscription: local model through Ollama
-Set `"rating_backend": "ollama"` in `config.json`. ToxiCount then rates with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`; `ollama_model`, default `qwen3.5:9b`):
+ToxiCount can also rate with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`):
 ```powershell
 winget install Ollama.Ollama
 ollama pull qwen3.5:9b
 ```
-The model needs about 6 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 93 right where Claude Sonnet got 100, with a few false "toxic" alarms on harmless rough sentences and on `[censored]` reading artifacts, and it does not translate foreign insults. It answers about 5 times faster. Claude stays the default.
+`qwen3.5:9b` needs about 6 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 93 right where Claude Sonnet got 100, with a few false "toxic" alarms on harmless rough sentences and on `[censored]` reading artifacts, and it does not translate foreign insults. It answers about 5 times faster. A model fine-tuned for ToxiCount (`toxicount-qwen4b`, 95 of 105, no false alarms, about 5 GB) is preferred when installed; it is not published yet.
+
+### Choosing, and the local fallback
+Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (no token, expired token, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.
 
 ## Usage
 - Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
@@ -71,11 +74,12 @@ Milestones for insults collected and positive messages (10, 20, 30, 50, 100, 200
 ToxiCount serves the exported images in your local Wi-Fi (port 8772, `phone_enabled` / `phone_port` in `config.json`). Every export shows a QR code; **Images on phone** on the statistics page shows a QR code for a gallery of all images. The address contains a random key that changes on every start. Windows may ask once whether to allow ToxiCount in the firewall: allow it for private networks.
 
 ## World leaderboard (opt-in)
-The statistics page has a **World leaderboard** section: most insults collected, highest positive share (from 20 games), longest streak of clean games and most positive messages this week. Taking part is off until you agree and choose a display name. Then, per finished game, only numbers are uploaded: positive, negative and toxic counts, win or loss and the start time. Never chat texts, never names of other players, no Riot ID. A random id stays on your PC (`leaderboard.json`) and is the key for your data; **Leave and delete my data** removes everything online. There is no ranking of single other players. The server is a small Cloudflare Worker in [`leaderboard/`](leaderboard/README.md); ToxiCount talks to the address in `leaderboard_url` in `config.json`.
+The statistics page has a **World leaderboard** section: most insults collected, highest positive share (from 20 games), longest streak of clean games and most positive messages this week. Taking part is off until you agree and choose a display name, in the setup or on the statistics page. Then, per finished game, only numbers are uploaded: positive, negative and toxic counts, win or loss and the start time. Never chat texts, never names of other players, no Riot ID. A random id stays on your PC (`leaderboard.json`) and is the key for your data; **Leave and delete my data** removes everything online. There is no ranking of single other players. The server is a small Cloudflare Worker in [`leaderboard/`](leaderboard/README.md); ToxiCount talks to the address in `leaderboard_url` in `config.json`.
 
 ## Check modes (result in `check.txt` in the data folder)
 | Command | Checks |
 |---|---|
+| `toxicount.exe --setup` | Opens the setup again (rating, world leaderboard, autostart) |
 | `toxicount.exe --client-test` | Connection to the League client |
 | `toxicount.exe --rating-test` | Rating through the configured backend (Claude CLI or Ollama); `--claude-test` still works |
 | `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_last.bmp` |
