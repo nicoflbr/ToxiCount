@@ -6,7 +6,7 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 
 <p align="center"><img src="docs/images/story-cards.png" alt="Story images: game card, all games, badge" width="760"></p>
 
-<p align="center"><img src="docs/images/overlay.png" alt="Overlay: status, last game and its positive, negative and toxic messages" width="319"></p>
+<p align="center"><img src="docs/images/overlay-ingame.png" alt="Overlay: status, last game and its positive, negative and toxic messages" width="319"></p>
 
 *The overlay is from a real game (after the game, with the buttons shown); the other screenshots use made-up demo data.*
 
