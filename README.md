@@ -29,8 +29,9 @@ This is a beta: expect rough edges, especially with OCR on unusual resolutions o
 - **In-game chat** through Windows text recognition (OCR) of a screen region. No access to game memory, so no conflict with Vanguard. Borderless or windowed mode only.
 - Private chats with friends are not read.
 - Your own messages are shown in the game details but never rated or counted. In game they are recognized by your Riot ID name.
-- Double readings of the same line and text leaking in from the next line (e.g. `[censored] COMMON`) are filtered out.
-- Words hidden by League's profanity filter show up as `[censored]` and are rated as toxic. Turning the filter off gives more accurate ratings.
+- Double readings of the same line (also a minute later, or with a misread sender), text leaking in from the next line (e.g. `[censored] COMMON`) and kill feed lines are filtered out. Misread or cut off sender names are matched to the known player, mostly by the champion.
+- The same player repeating the same text gets the same rating.
+- Words hidden by League's profanity filter show up as `[censored]`. Insults like `go [censored] yourself` are rated as toxic; a `[censored]` next to garbled text is treated as a reading gap. Turning the filter off gives more accurate ratings.
 
 ## Rating
 By default messages are rated with Claude; a local model through Ollama works too (see below), and either can stand in for the other. Claude ratings are batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged.

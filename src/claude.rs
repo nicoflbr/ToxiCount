@@ -84,7 +84,7 @@ pub fn prompt(game: &GameInfo, context: &[Input], messages: &[Input]) -> String 
         "You rate chat messages from the video game {}. The texts may be in any language and may contain \
 gaming slang or text recognition errors.\n\
 For each message:\n\
-- s = \"pos\": friendly, praising, encouraging, a sincere gg/wp, an apology.\n\
+- s = \"pos\": friendly, praising, encouraging, a sincere gg/wp, an apology, calming someone down or taking the blame (\"all good\", \"np\", \"my bad, i did the mistake\").\n\
 - s = \"neg\": flaming, blaming, mocking, obvious sarcasm, pressure to surrender (ff, ff15), question mark spam, \"gg ez\", complaining about teammates, blaming a lane or player (\"top diff\", \"bot gap\", \"report mid\"), fake praise that brags or mocks (\"wp, i still have 40 cs more than you\").\n\
 - Each line shows channel, sender (player name and character) and text. Use the earlier messages and who talks to whom to understand the tone.\n\
 - Only assume sarcasm when it is clearly recognizable: the previous messages show frustration or an argument, or there are clear signs like \"/s\", \"wow great job...\" after blaming someone, exaggerated praise with a mocking emote. Without such signs take messages literally: \"well that went really good\" is positive.\n\

@@ -68,6 +68,8 @@ const SYSTEM_TEXTS: &[&str] = &[
     "legendary", "double kill", "triple kill", "quadra kill", "penta kill", "has taken", "turret plating",
     "minions have spawned", "welcome to summoner", "voted to surrender", "surrender vote", "has disconnected",
     "is respawning", "has been killed", "bounties", "are available", "will spawn", "has spawned",
+    // Read without "has" ("Shaclowns slain the Cloud Drake!"), team announcements
+    "slain the", "the enemy", "enemy team", "your team",
 ];
 
 /// A continuation has no sender of its own and does not look like a system message
@@ -121,6 +123,12 @@ fn parse_head(raw: &str) -> Option<Line> {
     if timestamp.is_empty() && !has_channel && !sender.ends_with(')') {
         return None;
     }
+    // Without channel and timestamp the left part of the line was cut off. If even the "("
+    // of the champion is missing ("r): good guesz", "Cer Y i): jry rnb"), the sender is
+    // unknown; the full reading of the line follows in a later image.
+    if timestamp.is_empty() && !has_channel && !sender.contains('(') {
+        return None;
+    }
     Some(Line { timestamp, sender: sender.to_string(), text: text.to_string() })
 }
 
@@ -135,6 +143,18 @@ const PING_TEXTS: &[&str] = &[
 /// Automated alt-click ping (spell, item, cooldown or status) instead of a typed message.
 /// Catches the obvious cases; Claude marks the rest ("Vayne Sheen") as "ping".
 pub fn is_ping(text: &str) -> bool {
+    // Text after a gap is often a leftover from the line next to it ("Aurelion Sol Teleport
+    // [censored] tryhardss"): a ping before the first gap makes the whole line a ping.
+    if let Some(i) = text.find(CENSORED) {
+        let head = text[..i].trim();
+        if !head.is_empty() && is_ping_text(head) {
+            return true;
+        }
+    }
+    is_ping_text(text)
+}
+
+fn is_ping_text(text: &str) -> bool {
     let t = text.replace(CENSORED, " ").to_lowercase();
     let t = t.trim();
     if PING_TEXTS.iter().any(|p| t.contains(p)) {
@@ -145,8 +165,9 @@ pub fn is_ping(text: &str) -> bool {
     if words.len() == 2 && ((words[1].ends_with('%') && matches!(words[0], "mana" | "health" | "energy")) || (words[1] == "gold" && words[0].chars().all(|c| c.is_ascii_digit()))) {
         return true;
     }
-    // "Sona Flash", "Vayne R"
-    if (2..=3).contains(&words.len()) {
+    // "Sona Flash", "Vayne R", but not typed chat about a spell ("nice flash", "no flash").
+    const CHAT_WORDS: &[&str] = &["nice", "no", "my", "ur", "your", "his", "her", "wp", "gj", "ty", "thx", "without", "waste", "wasted"];
+    if (2..=3).contains(&words.len()) && !CHAT_WORDS.contains(&words[0]) {
         let last = words[words.len() - 1].trim_matches(|c: char| !c.is_alphanumeric());
         if SUMMONER_SPELLS.contains(&last) || matches!(last, "q" | "w" | "e" | "r") {
             return true;
@@ -260,6 +281,28 @@ mod tests {
         for t in ["early gank bot if possible", "gj", "xd", "garen dont play without shaco ?", "mb sry", "flash", "go [censored] yourself", "used to be good"] {
             assert!(!is_ping(t), "{t}");
         }
+    }
+
+    /// Lines from a real game on 2026-12-14.
+    #[test]
+    fn game_2026_12_14() {
+        // A ping with a leftover from the next line behind a gap stays a ping.
+        assert!(is_ping("Aurelion Sol Teleport [censored] tryhardss"));
+        assert!(is_ping("Miss Fortune used R [censored] - Bullet Time Scooby"));
+        // Typed chat about a spell is not a ping.
+        assert!(!is_ping("nice flash"));
+        assert!(!is_ping("no flash"));
+        // Cut off senders without "(": dropped, the full line comes in a later image.
+        assert_eq!(parse_line("r): good guesz"), None);
+        assert_eq!(parse_line("\"Cer Y i): jry rnb"), None);
+        // Cut off but with champion: kept, the tracker repairs the sender.
+        assert_eq!(parse_line("ffer (Cassiopeia): starting from min 4").map(|l| l.sender), Some("ffer (Cassiopeia)".into()));
+        // Kill feed read without "has" is not appended to the message before.
+        let o = |t: &str, x: f32, row: f32| OcrLine { text: t.into(), x, y: row * 24.0, h: 20.0 };
+        let raw = vec![o("ScoobySniffer (Cassiopeia): shaco on drake", 0.0, 0.0), o("Shaclowns slain the Cloud Drake!", 0.0, 1.0)];
+        assert_eq!(parse_lines(&raw)[0].text, "shaco on drake");
+        let raw = vec![o("KC NEXT ADKING (Smolder): did u see the early", 0.0, 0.0), o("The enemy has slain your Herald", 0.0, 1.0)];
+        assert_eq!(parse_lines(&raw)[0].text, "did u see the early");
     }
 
     #[test]

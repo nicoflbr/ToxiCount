@@ -401,6 +401,21 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
                 if let Some(m) = game.messages.last_mut() {
                     m.rating = Some(Rating::Ping);
                 }
+            } else if !own {
+                // The same player repeating the same text gets the same rating, so one
+                // message is not rated toxic once and harmless the next time.
+                let (who, what) = (ocr::fold(&ocr::sender_name(&line.sender)), ocr::normalize(&text));
+                let earlier = game.messages[..game.messages.len() - 1]
+                    .iter()
+                    .rev()
+                    .find(|m| m.rating.is_some() && !m.own && ocr::normalize(&m.text) == what && ocr::fold(&ocr::sender_name(&m.sender)) == who)
+                    .map(|m| (m.rating, m.toxic, m.lang.clone(), m.translation.clone()));
+                if let (Some((rating, toxic, lang, translation)), Some(m)) = (earlier, game.messages.last_mut()) {
+                    m.rating = rating;
+                    m.toxic = toxic;
+                    m.lang = lang;
+                    m.translation = translation;
+                }
             }
         }
         if added || corrected {

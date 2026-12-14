@@ -26,7 +26,22 @@ static RENDERING: Mutex<()> = Mutex::new(());
 pub fn render(port: u16, query: &str, target: &Path) -> Result<(), String> {
     let _lock = RENDERING.lock().unwrap_or_else(|e| e.into_inner());
     let edge = crate::server::edge_path().ok_or("Microsoft Edge not found")?;
-    let profile = std::env::temp_dir().join("toxicount-edge");
+    let shared = std::env::temp_dir().join("toxicount-edge");
+    match render_with(&edge, &shared, port, query, target) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            // The shared profile folder can be blocked (left over lock, another Edge with it).
+            // A fresh folder for this one picture usually works; it is removed afterwards.
+            crate::config::log(&format!("Image export: first try failed ({first}), retrying with a fresh Edge profile"));
+            let fresh = std::env::temp_dir().join(format!("toxicount-edge-{}", std::process::id()));
+            let result = render_with(&edge, &fresh, port, query, target);
+            let _ = std::fs::remove_dir_all(&fresh);
+            result.map_err(|e| format!("{e} (first try: {first})"))
+        }
+    }
+}
+
+fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path) -> Result<(), String> {
     let _ = std::fs::remove_file(target);
     let mut cmd = Command::new(edge);
     cmd.args([
@@ -46,19 +61,35 @@ pub fn render(port: u16, query: &str, target: &Path) -> Result<(), String> {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000);
     }
+    // Edge's messages go to a file, so a failure can be explained in the log.
+    let err_file = profile.with_extension("log");
+    if let Ok(f) = std::fs::File::create(&err_file) {
+        cmd.stderr(f).stdout(std::process::Stdio::null());
+    }
     let mut child = cmd.spawn().map_err(|e| format!("cannot start Edge: {e}"))?;
     let start = Instant::now();
-    loop {
-        if child.try_wait().map_err(|e| e.to_string())?.is_some() {
-            break;
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
+            break status;
         }
         if start.elapsed() > Duration::from_secs(45) {
             let _ = child.kill();
             return Err("Edge did not finish within 45 s".into());
         }
         std::thread::sleep(Duration::from_millis(200));
+    };
+    if target.is_file() {
+        return Ok(());
     }
-    if target.is_file() { Ok(()) } else { Err("no image created".into()) }
+    // Last lines from Edge, without the harmless noise about pipes and GPU.
+    let detail: Vec<String> = std::fs::read_to_string(&err_file)
+        .unwrap_or_default()
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.contains("plugin_browser_pipe") && !l.contains("gpu"))
+        .map(|l| l.chars().take(200).collect())
+        .collect();
+    let detail = detail[detail.len().saturating_sub(3)..].join(" | ");
+    Err(format!("no image created (Edge exit {:?}){}", status.code(), if detail.is_empty() { String::new() } else { format!(": {detail}") }))
 }
 
 /// Opens the image folder in Explorer.

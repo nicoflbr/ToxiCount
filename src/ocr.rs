@@ -237,13 +237,84 @@ pub fn sender_name(sender: &str) -> String {
     normalize(name)
 }
 
+/// Champion of a sender like "Shaclowns (Shaco)", normalized; empty without one.
+pub fn sender_champion(sender: &str) -> String {
+    match (sender.rfind('('), sender.trim_end().ends_with(')')) {
+        (Some(i), true) => normalize(&sender[i + 1..]),
+        _ => String::new(),
+    }
+}
+
+/// Folds letters the text recognition mixes up ("ShacIowns", "Shac1owns", "Shaclowns"),
+/// for comparing names. Expects normalized text.
+pub fn fold(s: &str) -> String {
+    s.chars()
+        .map(|c| match c {
+            'i' | '1' | '|' | '!' | 'í' | 'ì' => 'l',
+            '0' | 'ö' | 'ó' | 'ò' => 'o',
+            'ü' | 'ú' => 'u',
+            'ä' | 'á' | 'à' => 'a',
+            c => c,
+        })
+        .collect()
+}
+
 /// Whether an OCR sender is the player themself. Reading errors are tolerated.
 pub fn is_own_sender(sender: &str, own_name: &str) -> bool {
-    let (s, o) = (sender_name(sender), normalize(own_name));
+    let (s, o) = (fold(&sender_name(sender)), fold(&normalize(own_name)));
     if s.is_empty() || o.is_empty() {
         return false;
     }
     s == o || (s.chars().count() >= 4 && similarity(&s, &o) >= 0.75)
+}
+
+/// Replaces a misread or cut off sender by the known sender it stands for, so the line is
+/// recognized as the same player: "ffer (Cassiopeia)", "atn] ScoobySniffer (Cassiopeia)",
+/// "KingDeko (Malphice)", "öbySniffer (Cassiopeia)", "Shaclowli (Shaco)". The champion is
+/// the strongest hint, as every champion is in a game only once. `None`: no clear match.
+pub fn repair_sender(sender: &str, known: &[String]) -> Option<String> {
+    if known.iter().any(|k| k == sender) {
+        return None;
+    }
+    let (name, champ) = (fold(&sender_name(sender)), fold(&sender_champion(sender)));
+    let fits = |k: &String| {
+        let (kn, kc) = (fold(&sender_name(k)), fold(&sender_champion(k)));
+        if kn.is_empty() {
+            return false;
+        }
+        let name_fits = !name.is_empty() && (kn.contains(&name) || name.contains(&kn) || similarity(&name, &kn) >= 0.6);
+        let champ_fits = champ.chars().count() >= 3 && !kc.is_empty() && similarity(&champ, &kc) >= 0.75;
+        // Same champion and the name fits or is cut off to nearly nothing, or a long name that
+        // is clearly the same (champion part garbled).
+        (champ_fits && (name.chars().count() < 3 || name_fits))
+            || (name.chars().count() >= 5 && (name.contains(&kn) || similarity(&name, &kn) >= 0.75))
+    };
+    // `known` is ordered by how often a spelling was read, so the first hit is the best one.
+    let mut hits = known.iter().filter(|k| fits(k));
+    let first = hits.next()?;
+    // Two different players fit: better keep the reading than guess.
+    let same_player = |a: &String, b: &String| {
+        let (ca, cb) = (fold(&sender_champion(a)), fold(&sender_champion(b)));
+        (!ca.is_empty() && !cb.is_empty() && similarity(&ca, &cb) >= 0.75)
+            || similarity(&fold(&sender_name(a)), &fold(&sender_name(b))) >= 0.75
+    };
+    if hits.any(|k| !same_player(k, first)) {
+        return None;
+    }
+    Some(first.clone())
+}
+
+/// Distinct senders of the stored messages, the most often read spelling first.
+pub fn known_senders(stored: &[Line]) -> Vec<String> {
+    let mut count: Vec<(String, usize)> = Vec::new();
+    for l in stored {
+        match count.iter_mut().find(|(s, _)| *s == l.sender) {
+            Some((_, n)) => *n += 1,
+            None => count.push((l.sender.clone(), 1)),
+        }
+    }
+    count.sort_by(|a, b| b.1.cmp(&a.1));
+    count.into_iter().map(|(s, _)| s).filter(|s| !s.is_empty()).collect()
 }
 
 /// Removes text that leaked in from the next line behind a gap: "gg [censored] COMMON",
@@ -407,7 +478,10 @@ pub fn confirmed(previous_candidates: &[Line], new: &[Line]) -> Vec<Line> {
 }
 
 /// Window in which an equal line counts as a double reading instead of a new message.
-pub const DUPLICATE_MS: i64 = 20_000;
+/// Long enough for a line that stays readable while the chat fades in and out again
+/// ("even ur bs is bronze" was read a second time after 37 s). Short texts ("gg", "ff")
+/// are never treated as double readings, see `duplicate`.
+pub const DUPLICATE_MS: i64 = 60_000;
 
 /// A stored in-game message as the tracker sees it.
 #[derive(Debug, Clone)]
@@ -445,6 +519,17 @@ impl Tracker {
         }
         let stored: Vec<Line> =
             known.iter().map(|k| Line { timestamp: String::new(), sender: k.sender.clone(), text: k.text.clone() }).collect();
+        // Misread senders are replaced by the known spelling first, so alignment, double
+        // readings and own messages all see the same player.
+        let senders_known = known_senders(&stored);
+        let image: Vec<Line> = image
+            .iter()
+            .map(|l| match repair_sender(&l.sender, &senders_known) {
+                Some(sender) => Line { sender, ..l.clone() },
+                None => l.clone(),
+            })
+            .collect();
+        let image = &image[..];
         let matched = match_lines(&stored, image);
         // Known player names: text of the next line leaking in behind a gap often starts with one.
         let mut senders: Vec<String> = stored.iter().chain(image.iter()).map(|l| sender_name(&l.sender)).collect();
@@ -621,14 +706,40 @@ mod tests {
         assert!(tr.step(&known, &misread, "", 3000).new.iter().all(|n| n.sender != "ed)"));
         // Outside the window it would count again.
         let mut tr = Tracker::default();
-        tr.step(&known, &misread, "", 60_000);
-        assert!(tr.step(&known, &misread, "", 61_000).new.iter().any(|n| n.sender == "ed)"));
+        tr.step(&known, &misread, "", 1500 + DUPLICATE_MS + 1000);
+        assert!(tr.step(&known, &misread, "", 1500 + DUPLICATE_MS + 2000).new.iter().any(|n| n.sender == "ed)"));
+        // Within the window a second reading 37 s later is still a double reading.
+        let mut tr = Tracker::default();
+        tr.step(&known, &misread, "", 38_000);
+        assert!(tr.step(&known, &misread, "", 38_500).new.iter().all(|n| n.sender != "ed)"));
     }
 
     #[test]
     fn history_time() {
         assert_eq!(history_time_ms("14:03:22.517"), Some(((14 * 60 + 3) * 60 + 22) * 1000 + 517));
         assert_eq!(history_time_ms("x"), None);
+    }
+
+    #[test]
+    fn senders_from_2026_12_14() {
+        let known: Vec<String> = ["ScoobySniffer (Cassiopeia)", "KC NEXT ADKING (Smolder)", "KingDeko (Malphite)", "Shaclowns (Shaco)", "Matsesaurus (Aurelion Sol)", "3XcaL (Gnar)"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let fix = |s: &str| repair_sender(s, &known);
+        assert_eq!(fix("ffer (Cassiopeia)").as_deref(), Some("ScoobySniffer (Cassiopeia)"));
+        assert_eq!(fix("öbySniffer (Cassiopeia)").as_deref(), Some("ScoobySniffer (Cassiopeia)"));
+        assert_eq!(fix("atn] ScoobySniffer (Cassiopeia)").as_deref(), Some("ScoobySniffer (Cassiopeia)"));
+        assert_eq!(fix("ING (Smolder)").as_deref(), Some("KC NEXT ADKING (Smolder)"));
+        assert_eq!(fix("KingDeko (Malphice)").as_deref(), Some("KingDeko (Malphite)"));
+        assert_eq!(fix("XcaL (Gnar)").as_deref(), Some("3XcaL (Gnar)"));
+        assert_eq!(fix("Shaclowli (yacö)").as_deref(), Some("Shaclowns (Shaco)"));
+        assert_eq!(fix("ScoobySniffer (Cassiopeia)"), None, "already known");
+        assert_eq!(fix("RiddlerPower (Heimerdinger)"), None, "new player");
+        // Own messages with the Riot name "ShacIowns" (capital i) read as "Shaclowns".
+        assert!(is_own_sender("Shaclowns (Shaco)", "ShacIowns"));
+        assert!(is_own_sender("Shaclowli (yacö)", "ShacIowns"));
+        assert!(!is_own_sender("ScoobySniffer (Cassiopeia)", "ShacIowns"));
     }
 
     #[test]
