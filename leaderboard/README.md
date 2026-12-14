@@ -35,7 +35,18 @@ Then set `leaderboard_url` to `http://127.0.0.1:8787` (plain http is only accept
 | `GET /api/leaderboard` | | Boards as JSON, cached 60 s. |
 
 ## Cheating and abuse
-The ToxiCount code is open and chat counts cannot be proven, so the board works on trust with limits:
-at most 150 of each count per game, toxic not above negative, win or loss only, at most 40 games per
-player and day, at most 300 uploads per address and day (the address is stored only as a short hash
-with the date). Names are unique, so nobody can post under an existing name.
+The ToxiCount code is open and chat counts cannot be proven, so the board works on trust with limits.
+Cheating is not impossible, but it takes daily effort instead of one request.
+
+- Malformed games (bad key, negative counts, result other than win or loss) reject the whole upload.
+- Implausible games are skipped quietly and listed in the answer (`skipped`), so a real client is never stuck:
+  start more than 3 days ago or more than 1 hour in the future, start more than 2 hours before the player
+  joined, game key (local start time) more than 15 hours away from `start_ms`, start less than 5 minutes
+  from another game of the player, more than 20 games of the player on that day (UTC).
+- Counts are cut down to 100 positive, 100 negative, 30 toxic per game; toxic never above negative.
+- At most 300 requests per address and 200 per player id a day (stored only as a short hash with the date).
+- Names are unique and checked against a short block list (insults, slurs, names that look official),
+  also with separators and swapped letters like `0` for `o`.
+- ToxiCount uploads the model's ratings, not the player's manual corrections.
+
+Tests: `node --test leaderboard/src`.

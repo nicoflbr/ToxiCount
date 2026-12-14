@@ -150,14 +150,16 @@ pub fn board() -> Result<serde_json::Value, String> {
 pub fn entry(g: &Game) -> Option<serde_json::Value> {
     let result = g.result.as_deref().filter(|r| *r == "win" || *r == "loss")?;
     g.end_ms?;
-    let c = g.counts();
+    // The model's ratings, not the player's corrections: correcting by hand does not change the board.
+    let c = g.model_counts();
     if c.pending > 0 {
         return None;
     }
     let clean = c.toxic == 0 && c.positive + c.negative + c.neutral > 0;
+    // Same limits as the server (leaderboard/src/worker.js), which cuts higher counts down anyway.
     Some(serde_json::json!({
         "key": g.id, "game": g.game, "start_ms": g.start_ms,
-        "positive": c.positive.min(150), "negative": c.negative.min(150), "toxic": c.toxic.min(c.negative).min(150),
+        "positive": c.positive.min(100), "negative": c.negative.min(100), "toxic": c.toxic.min(c.negative).min(30),
         "result": result, "clean": clean,
     }))
 }
@@ -228,6 +230,13 @@ mod tests {
         g.messages[0].rating = Some(Rating::Positive);
         let e = entry(&g).unwrap();
         assert_eq!((e["positive"].as_u64(), e["clean"].as_bool(), e["result"].as_str()), (Some(1), Some(true), Some("win")));
+        // A correction by hand changes the local counts, but not what is uploaded.
+        g.messages[0].corrected = Some(crate::store::Original { rating: Some(Rating::Positive), toxic: false });
+        g.messages[0].rating = Some(Rating::Negative);
+        g.messages[0].toxic = true;
+        assert_eq!(g.counts().toxic, 1);
+        let e = entry(&g).unwrap();
+        assert_eq!((e["positive"].as_u64(), e["toxic"].as_u64()), (Some(1), Some(0)));
         g.result = Some("cancelled".into());
         assert!(entry(&g).is_none());
     }

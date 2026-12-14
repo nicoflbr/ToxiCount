@@ -150,17 +150,31 @@ impl Game {
     }
 
     pub fn counts(&self) -> Counts {
+        self.counts_with(false)
+    }
+
+    /// Counts as the model rated, ignoring the player's corrections (for the world leaderboard,
+    /// so it cannot be pushed up by correcting messages by hand).
+    pub fn model_counts(&self) -> Counts {
+        self.counts_with(true)
+    }
+
+    fn counts_with(&self, model: bool) -> Counts {
         let mut c = Counts::default();
         // Own messages are kept for the chat history, but never counted.
         for m in self.messages.iter().filter(|m| !m.own) {
-            match m.rating {
+            let (rating, toxic) = match (&m.corrected, model) {
+                (Some(o), true) => (o.rating, o.toxic),
+                _ => (m.rating, m.toxic),
+            };
+            match rating {
                 Some(Rating::Positive) => c.positive += 1,
                 Some(Rating::Negative) => c.negative += 1,
                 Some(Rating::Neutral) => c.neutral += 1,
                 Some(Rating::Ping) => continue,
                 None => c.pending += 1,
             }
-            if m.toxic {
+            if toxic {
                 c.toxic += 1;
             }
         }

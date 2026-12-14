@@ -10,10 +10,32 @@
 // GET  /api/leaderboard                    public boards (JSON)
 
 const MIN_GAMES_FOR_SHARE = 20;
-const MAX_COUNT = 150;          // more messages of one kind in one game is not plausible
-const MAX_GAMES_PER_DAY = 40;   // per player and calendar day (UTC)
-const MAX_POSTS_PER_DAY = 300;  // per address
+// Counts above these are cut down (not rejected, so a real outlier game does not block uploads).
+const MAX_POSITIVE = 100, MAX_NEGATIVE = 100, MAX_TOXIC = 30;
+const MAX_GAMES_PER_DAY = 20;            // per player and calendar day (UTC, by start time)
+const MAX_AGE_MS = 3 * 86400000;         // games are taken only within 3 days of their start
+const JOIN_GRACE_MS = 2 * 3600000;       // a game may have started up to 2 h before joining
+const MIN_GAP_MS = 5 * 60000;            // two games of one player start at least 5 min apart
+const MAX_POSTS_PER_DAY = 300;           // per address
+const MAX_POSTS_PER_ID = 200;            // per player and day
 const TOP = 10;
+
+// Display names may not contain these (after lowercasing, removing separators and undoing
+// common letter swaps like 0 for o). Also reserved names that could pass as official.
+// Only words that rarely occur inside harmless names (no "kys" as in skyscraper, "puta" as in reputation).
+const BLOCKED_NAMES = [
+  "admin", "moderator", "toxicount", "riotgames",
+  "nigger", "nigga", "neger", "faggot", "retard", "hitler", "nazi", "killyourself",
+  "whore", "cunt", "fuck", "bitch", "slut", "pussy", "penis",
+  "hurensohn", "fotze", "schlampe", "wichser", "spast", "missgeburt", "behindert", "schwuchtel", "kanake",
+  "maricon", "putain", "salope", "connard", "pédé", "cazzo",
+];
+const LEET = { 0: "o", 1: "i", 3: "e", 4: "a", 5: "s", 7: "t", 8: "b", "@": "a", "$": "s", "!": "i", "|": "i" };
+export function blockedName(name) {
+  const plain = [...name.toLowerCase()].map(c => LEET[c] || c).join("").replace(/[\s_.\-]+/g, "");
+  const squeezed = plain.replace(/(.)\1+/g, "$1"); // "fuuuck" -> "fuck"
+  return BLOCKED_NAMES.some(w => plain.includes(w) || squeezed.includes(w));
+}
 
 const json = (body, status = 200, extra = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", ...extra } });
@@ -26,30 +48,53 @@ export function cleanName(name) {
   return /^[\p{L}\p{N} _.-]{3,20}$/u.test(n) ? n : null;
 }
 
-export function checkGame(g, now) {
+/// Malformed games are an error for the whole upload (no real client sends them).
+export function checkGame(g) {
   if (!g || typeof g !== "object") return "game missing";
   if (typeof g.key !== "string" || !/^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d$/.test(g.key)) return "bad game key";
   if (typeof g.game !== "string" || !/^[a-z0-9]{1,10}$/.test(g.game)) return "bad game type";
-  if (!Number.isInteger(g.start_ms) || g.start_ms < Date.UTC(2026, 0, 1) || g.start_ms > now + 86400000) return "bad start time";
+  if (!Number.isInteger(g.start_ms)) return "bad start time";
   for (const k of ["positive", "negative", "toxic"]) {
-    if (!Number.isInteger(g[k]) || g[k] < 0 || g[k] > MAX_COUNT) return `bad ${k}`;
+    if (!Number.isInteger(g[k]) || g[k] < 0) return `bad ${k}`;
   }
-  if (g.toxic > g.negative) return "more toxic than negative";
   if (g.result !== "win" && g.result !== "loss") return "bad result";
   return null;
 }
 
-async function limited(env, request) {
+/// Well-formed games that are not plausible are skipped quietly (the client counts them as
+/// done and does not send them again). Returns the reason, or null to keep the game.
+export function skipReason(g, now, joinedMs) {
+  if (g.start_ms > now + 3600000) return "start in the future";
+  if (g.start_ms < now - MAX_AGE_MS) return "too old";
+  if (g.start_ms < joinedMs - JOIN_GRACE_MS) return "before joining";
+  // The key is the local start time; it may differ from start_ms only by the time zone.
+  const [d, t] = g.key.split("_");
+  const keyMs = Date.parse(`${d}T${t.replace(/-/g, ":")}Z`);
+  if (!(Math.abs(keyMs - g.start_ms) <= 15 * 3600000)) return "key does not match start time";
+  return null;
+}
+
+/// Counts cut down to the limits; toxic never above negative.
+export function clampGame(g) {
+  const negative = Math.min(g.negative, MAX_NEGATIVE);
+  const toxic = Math.min(g.toxic, MAX_TOXIC, negative);
+  return { ...g, positive: Math.min(g.positive, MAX_POSITIVE), negative, toxic, clean: g.clean && toxic === 0 };
+}
+
+const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
+
+/// Counts a request for `source` (address or player id) today; true when over `max`.
+/// Only a short hash of source and date is stored.
+async function limited(env, source, max) {
   const day = new Date().toISOString().slice(0, 10);
-  const ip = request.headers.get("CF-Connecting-IP") || "local";
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + day));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source + day));
   const key = [...new Uint8Array(digest)].slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
   const row = await env.DB.prepare(
     "INSERT INTO limits (key, day, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count"
   ).bind(key, day).first();
   // Old counters are removed now and then.
   if (Math.random() < 0.01) await env.DB.prepare("DELETE FROM limits WHERE day < ?1").bind(day).run();
-  return row.count > MAX_POSTS_PER_DAY;
+  return row.count > max;
 }
 
 // Longest run of clean games in a row per player (games in time order).
@@ -112,7 +157,9 @@ async function handle(request, env) {
     return json(await leaderboard(env), 200, { "Cache-Control": "public, max-age=60" });
   }
   if (request.method !== "POST") return fail("not found", 404);
-  if (await limited(env, request)) return fail("too many requests today", 429);
+  if (await limited(env, "ip:" + (request.headers.get("CF-Connecting-IP") || "local"), MAX_POSTS_PER_DAY)) {
+    return fail("too many requests today", 429);
+  }
   let body;
   try {
     body = await request.json();
@@ -120,11 +167,13 @@ async function handle(request, env) {
     return fail("body must be JSON");
   }
   if (!validId(body.id)) return fail("bad id");
+  if (await limited(env, "id:" + body.id, MAX_POSTS_PER_ID)) return fail("too many requests today", 429);
   const now = Date.now();
 
   if (url.pathname === "/api/join") {
     const name = cleanName(body.name);
     if (!name) return fail("name: 3 to 20 letters, digits, space, _ . -");
+    if (blockedName(name)) return fail("please choose another name");
     const taken = await env.DB.prepare("SELECT id FROM players WHERE name = ?1 COLLATE NOCASE AND id != ?2").bind(name, body.id).first();
     if (taken) return fail("name already taken", 409);
     await env.DB.prepare("INSERT INTO players (id, name, created_ms) VALUES (?1, ?2, ?3) ON CONFLICT(id) DO UPDATE SET name = ?2")
@@ -141,28 +190,39 @@ async function handle(request, env) {
   }
 
   if (url.pathname === "/api/games") {
-    const player = await env.DB.prepare("SELECT id FROM players WHERE id = ?1").bind(body.id).first();
+    const player = await env.DB.prepare("SELECT id, created_ms FROM players WHERE id = ?1").bind(body.id).first();
     if (!player) return fail("join first", 403);
     const games = Array.isArray(body.games) ? body.games : [];
     if (!games.length || games.length > 50) return fail("send 1 to 50 games");
     for (const g of games) {
-      const error = checkGame(g, now);
+      const error = checkGame(g);
       if (error) return fail(`${g && g.key}: ${error}`);
     }
-    // Plausibility: not more games per day than a human can play.
-    const days = new Map();
-    for (const g of games) days.set(g.key.slice(0, 10), (days.get(g.key.slice(0, 10)) || 0) + 1);
-    for (const [day, n] of days) {
-      const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM games WHERE player_id = ?1 AND game_key LIKE ?2 AND game_key NOT IN (SELECT value FROM json_each(?3))")
-        .bind(body.id, day + "%", JSON.stringify(games.map(g => g.key))).first();
-      if (row.n + n > MAX_GAMES_PER_DAY) return fail(`too many games on ${day}`);
+    // The player's games around the uploaded ones: for the per-day limit and the time gap.
+    const from = Math.min(...games.map(g => g.start_ms)) - 86400000;
+    const known = (await env.DB.prepare("SELECT game_key, start_ms FROM games WHERE player_id = ?1 AND start_ms >= ?2")
+      .bind(body.id, from).all()).results;
+    const keep = [], skipped = [];
+    for (const g of games.sort((a, b) => a.start_ms - b.start_ms)) {
+      let reason = skipReason(g, now, player.created_ms);
+      const others = known.filter(k => k.game_key !== g.key);
+      if (!reason && others.some(k => Math.abs(k.start_ms - g.start_ms) < MIN_GAP_MS)) reason = "too close to another game";
+      if (!reason && others.filter(k => utcDay(k.start_ms) === utcDay(g.start_ms)).length >= MAX_GAMES_PER_DAY) reason = "too many games that day";
+      if (reason) {
+        skipped.push({ key: g.key, reason });
+        continue;
+      }
+      keep.push(clampGame(g));
+      if (!known.some(k => k.game_key === g.key)) known.push({ game_key: g.key, start_ms: g.start_ms });
     }
-    await env.DB.batch(games.map(g => env.DB.prepare(
-      `INSERT INTO games (player_id, game_key, game, start_ms, positive, negative, toxic, result, clean)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
-       ON CONFLICT(player_id, game_key) DO UPDATE SET positive = ?5, negative = ?6, toxic = ?7, result = ?8, clean = ?9`
-    ).bind(body.id, g.key, g.game, g.start_ms, g.positive, g.negative, g.toxic, g.result, g.clean && g.toxic === 0 ? 1 : 0)));
-    return json({ ok: true, stored: games.length });
+    if (keep.length) {
+      await env.DB.batch(keep.map(g => env.DB.prepare(
+        `INSERT INTO games (player_id, game_key, game, start_ms, positive, negative, toxic, result, clean)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT(player_id, game_key) DO UPDATE SET positive = ?5, negative = ?6, toxic = ?7, result = ?8, clean = ?9`
+      ).bind(body.id, g.key, g.game, g.start_ms, g.positive, g.negative, g.toxic, g.result, g.clean ? 1 : 0)));
+    }
+    return json({ ok: true, stored: keep.length, skipped });
   }
   return fail("not found", 404);
 }
