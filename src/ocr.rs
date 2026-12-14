@@ -27,11 +27,13 @@ pub struct OcrLine {
 }
 
 /// A recognized chat line.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct Line {
     pub timestamp: String,
     pub sender: String,
     pub text: String,
+    /// Chat channel if it was readable: "all" (everyone, also the enemies) or "team".
+    pub channel: String,
 }
 
 impl Reader {
@@ -518,7 +520,7 @@ impl Tracker {
             return Update::default();
         }
         let stored: Vec<Line> =
-            known.iter().map(|k| Line { timestamp: String::new(), sender: k.sender.clone(), text: k.text.clone() }).collect();
+            known.iter().map(|k| Line { sender: k.sender.clone(), text: k.text.clone(), ..Default::default() }).collect();
         // Misread senders are replaced by the known spelling first, so alignment, double
         // readings and own messages all see the same player.
         let senders_known = known_senders(&stored);
@@ -626,7 +628,7 @@ mod tests {
     }
 
     fn l(sender: &str, text: &str) -> Line {
-        Line { timestamp: String::new(), sender: sender.into(), text: text.into() }
+        Line { sender: sender.into(), text: text.into(), ..Default::default() }
     }
 
     #[test]

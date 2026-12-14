@@ -47,6 +47,18 @@ pub struct Status {
     pub result: Option<GameResult>,
     /// The player's own name as it appears as sender in the chat, to skip own messages.
     pub own_name: Option<String>,
+    /// Characters in the running match and whether they are on the player's team, if the
+    /// game tells. Empty when unknown. Only characters and sides, no player names.
+    pub players: Vec<Player>,
+}
+
+/// A character in the running match.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Player {
+    /// Champion, agent, hero ... as shown in the chat sender ("Cassiopeia").
+    pub character: String,
+    /// On the player's own team (the player included).
+    pub ally: bool,
 }
 
 /// A chat message from the game's API.

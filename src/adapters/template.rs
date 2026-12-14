@@ -47,7 +47,7 @@ impl GameAdapter for Template {
                 let (sender, text) = l.text.split_once(':')?;
                 let (sender, text) = (sender.trim(), text.trim());
                 (!sender.is_empty() && sender.chars().count() <= 32 && !text.is_empty())
-                    .then(|| Line { timestamp: String::new(), sender: sender.into(), text: text.into() })
+                    .then(|| Line { sender: sender.into(), text: text.into(), ..Default::default() })
             })
             .collect()
     }

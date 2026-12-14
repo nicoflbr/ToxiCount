@@ -13,6 +13,8 @@ pub struct League {
     lcu: Option<lcu::Lcu>,
     own_id: String,
     own_name: Option<String>,
+    /// Champions and sides of the running match, asked once per match.
+    players: Vec<super::Player>,
 }
 
 /// Raw client phase ("ChampSelect", "InProgress", ...) to the general phase.
@@ -76,7 +78,25 @@ impl GameAdapter for League {
             .then(|| l.result())
             .flatten()
             .map(|(won, character, match_id)| GameResult { won, character, match_id });
-        Some(Status { phase, label: label(&raw).into(), messages, result, own_name: self.own_name.clone() })
+        // The game's own API (port 2999) answers once the match has loaded.
+        if phase == Phase::InGame {
+            if self.players.is_empty() {
+                if let Some(p) = l.live_players() {
+                    log(&format!("Teams known: {} champions", p.len()));
+                    self.players = p;
+                }
+            }
+        } else if phase != Phase::PostGame {
+            self.players.clear();
+        }
+        Some(Status {
+            phase,
+            label: label(&raw).into(),
+            messages,
+            result,
+            own_name: self.own_name.clone(),
+            players: self.players.clone(),
+        })
     }
 
     fn chat_region(&self) -> Region {

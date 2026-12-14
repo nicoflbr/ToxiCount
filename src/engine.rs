@@ -26,6 +26,8 @@ pub struct State {
     pub badges_reset: bool,
     /// Own player name from the game adapter, to recognize own messages in the OCR chat.
     pub own_name: String,
+    /// Characters of the running match with their side, empty if unknown.
+    pub players: Vec<adapters::Player>,
 }
 
 /// Resets the statistics: archives all games and clears the last game in memory.
@@ -53,7 +55,7 @@ pub fn correct(shared: &Shared, game_id: &str, uid: u64, rating: Rating, toxic: 
         let pos = game.messages.iter().position(|m| m.uid == uid).ok_or("message not found")?;
         let context: Vec<serde_json::Value> = context_before(game, uid)
             .iter()
-            .map(|c| serde_json::json!({ "source": c.source, "sender": c.sender, "text": c.text, "own": c.own }))
+            .map(|c| serde_json::json!({ "source": c.source, "sender": c.sender, "text": c.text, "own": c.own, "channel": c.channel, "team": c.team }))
             .collect();
         let m = &mut game.messages[pos];
         if m.own {
@@ -71,7 +73,7 @@ pub fn correct(shared: &Shared, game_id: &str, uid: u64, rating: Rating, toxic: 
             "time": chrono::Local::now().to_rfc3339(),
             "game": game.id, "game_type": game.game, "uid": uid,
             "context": context,
-            "message": { "source": m.source, "sender": m.sender, "text": m.text, "own": m.own },
+            "message": { "source": m.source, "sender": m.sender, "text": m.text, "own": m.own, "channel": m.channel, "team": m.team },
             "model": model, "user": { "rating": rating, "toxic": toxic },
         });
         game.save();
@@ -251,6 +253,7 @@ pub fn client_loop(cfg: Config, shared: Shared) {
             log(&format!("Own name: {name}"));
             s.own_name = name;
         }
+        s.players = status.players;
 
         // New match after a finished game: finish the old one.
         if phase == Phase::PreGame && s.current.as_ref().map(|g| g.result.is_some()).unwrap_or(false) {
@@ -365,6 +368,7 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         let mut s = shared.lock().unwrap();
         s.ocr_status = "OCR reading".into();
         let own_name = s.own_name.clone();
+        let players = s.players.clone();
         let Some(game) = s.current.as_mut() else { continue };
         if lines.is_empty() {
             continue;
@@ -396,6 +400,10 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             let own = ocr::is_own_sender(&line.sender, &own_name);
             game.add(key, now, "ingame", line.sender.clone(), text.clone(), own);
             added = true;
+            if let Some(m) = game.messages.last_mut() {
+                m.channel = line.channel.clone();
+                m.team = team_of(&line.sender, &players).to_string();
+            }
             // Obvious pings need no rating by Claude.
             if a.is_ping(&text) {
                 if let Some(m) = game.messages.last_mut() {
@@ -424,8 +432,52 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
     }
 }
 
+/// "ally" or "enemy" for a chat sender like "ScoobySniffer (Cassiopeia)", by the champion in
+/// brackets. Empty if the teams or the champion are unknown, or the champion is ambiguous.
+fn team_of(sender: &str, players: &[adapters::Player]) -> &'static str {
+    let key = |s: &str| ocr::fold(&ocr::normalize(s)).chars().filter(|c| c.is_alphanumeric()).collect::<String>();
+    let champ = key(&ocr::sender_champion(sender));
+    if champ.len() < 3 {
+        return "";
+    }
+    let mut hits = players.iter().filter(|p| {
+        let c = key(&p.character);
+        c == champ || ocr::similarity(&c, &champ) >= 0.75
+    });
+    match (hits.next(), hits.next()) {
+        (Some(p), None) => if p.ally { "ally" } else { "enemy" },
+        // Same champion on both teams (some modes) or a reading that fits two: unknown.
+        _ => "",
+    }
+}
+
+#[cfg(test)]
+mod team_tests {
+    use crate::adapters::Player;
+
+    #[test]
+    fn team_by_champion() {
+        let p = |c: &str, ally: bool| Player { character: c.into(), ally };
+        let players = [p("Shaco", true), p("Cassiopeia", true), p("Aurelion Sol", false), p("Kai'Sa", false)];
+        assert_eq!(super::team_of("ScoobySniffer (Cassiopeia)", &players), "ally");
+        assert_eq!(super::team_of("öbySniffer (Cassiopela)", &players), "ally");
+        assert_eq!(super::team_of("Matsesaurus (Aurelion Sol)", &players), "enemy");
+        assert_eq!(super::team_of("X (KaiSa)", &players), "enemy");
+        assert_eq!(super::team_of("r)", &players), "");
+        assert_eq!(super::team_of("Someone (Zed)", &players), "");
+        assert_eq!(super::team_of("ScoobySniffer (Cassiopeia)", &[]), "");
+    }
+}
+
 fn input(m: &store::Message) -> claude::Input {
-    claude::Input { source: m.source.clone(), sender: m.sender.clone(), text: m.text.clone(), own: m.own }
+    claude::Input {
+        source: m.source.clone(),
+        sender: m.sender.clone(),
+        text: m.text.clone(),
+        own: m.own,
+        channel: m.channel.clone(),
+        team: m.team.clone(),
+    }
 }
 
 /// Up to 8 typed messages right before the message `uid`, as context for tone and sarcasm.

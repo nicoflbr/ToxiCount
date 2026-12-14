@@ -229,6 +229,8 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 sender: v["sender"].as_str().unwrap_or("").into(),
                 text: v["text"].as_str().unwrap_or("").into(),
                 own: v["own"].as_bool().unwrap_or(false),
+                channel: v["channel"].as_str().unwrap_or("").into(),
+                team: v["team"].as_str().unwrap_or("").into(),
             };
             let (from, to) = (std::env::args().nth(2).unwrap_or_default(), std::env::args().nth(3).unwrap_or_default());
             match std::fs::read_to_string(&from).ok().and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok()) {

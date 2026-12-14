@@ -19,19 +19,31 @@ pub struct Input {
     pub text: String,
     /// Written by the player themself.
     pub own: bool,
+    /// "all" or "team" if the chat channel was read, else empty.
+    pub channel: String,
+    /// "ally" or "enemy" if the teams are known, else empty.
+    pub team: String,
 }
 
-/// One chat line for the prompt: "[ingame] Pyrybotm (Zed): text".
+/// One chat line for the prompt: "[ingame, all chat] Pyrybotm (Zed) [ally]: text".
 fn line(m: &Input) -> String {
     let text: String = m.text.replace(['\n', '\r'], " ").chars().take(300).collect();
-    let sender: String = m.sender.replace(['\n', '\r', ':'], " ").chars().take(40).collect();
-    let sender = match (sender.trim(), m.own) {
+    let sender: String = m.sender.replace(['\n', '\r', ':', '[', ']'], " ").chars().take(40).collect();
+    let mut sender = match (sender.trim(), m.own) {
         ("", true) => "me".to_string(),
         ("", false) => "unknown".to_string(),
         (s, true) => format!("{s} [me]"),
         (s, false) => s.to_string(),
     };
-    format!("[{}] {sender}: {text}", m.source)
+    if !m.own && matches!(m.team.as_str(), "ally" | "enemy") {
+        sender = format!("{sender} [{}]", m.team);
+    }
+    let source = match m.channel.as_str() {
+        "all" => format!("{}, all chat", m.source),
+        "team" => format!("{}, team chat", m.source),
+        _ => m.source.clone(),
+    };
+    format!("[{source}] {sender}: {text}")
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -87,6 +99,8 @@ For each message:\n\
 - s = \"pos\": friendly, praising, encouraging, a sincere gg/wp, an apology, calming someone down or taking the blame (\"all good\", \"np\", \"my bad, i did the mistake\").\n\
 - s = \"neg\": flaming, blaming, mocking, obvious sarcasm, pressure to surrender (ff, ff15), question mark spam, \"gg ez\", complaining about teammates, blaming a lane or player (\"top diff\", \"bot gap\", \"report mid\"), fake praise that brags or mocks (\"wp, i still have 40 cs more than you\").\n\
 - Each line shows channel, sender (player name and character) and text. Use the earlier messages and who talks to whom to understand the tone.\n\
+- \"all chat\" is read by both teams, \"team chat\" only by the own team. A sender marked [ally] is on my team, [enemy] on the other team; without a mark the team is unknown.\n\
+- Sabotage, only when BOTH marks are there, \"all chat\" and [ally]: an ally who tells the enemies in all chat where my team is, what we plan or which spells are down (\"shaco on drake\", \"jungle is top\", \"no flash mid\") deliberately gives our team away: s = \"neg\", t = true. The same for an ally openly helping or cheering the enemies in all chat. The very same words in team chat are normal coordination (s = \"neu\", t = false), from an [enemy] or without marks normal banter or calls.\n\
 - Only assume sarcasm when it is clearly recognizable: the previous messages show frustration or an argument, or there are clear signs like \"/s\", \"wow great job...\" after blaming someone, exaggerated praise with a mocking emote. Without such signs take messages literally: \"well that went really good\" is positive.\n\
 - Gaming compliments are positive even if they sound like an accusation: \"are you smurfing\", \"smurf?\", \"how are you so good\", \"stop smurfing pls\", \"youre cracked\", \"insane\". Only negative if clearly meant as a put-down (\"smurf kid ruining games\").\n\
 - s = \"neu\": plain information or coordination (\"drag 1 min\", \"mid mia\", \"ok\", pick coordination, timers), laughing or filler (\"xd\", \"lol\", \"mhm\"), typos and fragments without clear meaning (\"F R\", \"cy\").\n\
@@ -272,13 +286,23 @@ mod tests {
 
     #[test]
     fn prompt_lines() {
-        let c = [Input { source: "ingame".into(), sender: "Stizza90 (Vayne)".into(), text: "mid top huge gap".into(), own: false }];
-        let m = [Input { source: "ingame".into(), sender: "Shaclowns (Shaco)".into(), text: "gg".into(), own: true }];
+        let c = [Input { source: "ingame".into(), sender: "Stizza90 (Vayne)".into(), text: "mid top huge gap".into(), ..Default::default() }];
+        let m = [Input { source: "ingame".into(), sender: "Shaclowns (Shaco)".into(), text: "gg".into(), own: true, ..Default::default() }];
         let p = prompt(&GameInfo { name: "League of Legends", hints: "- HINT\n" }, &c, &m);
         assert!(p.starts_with("You rate chat messages from the video game League of Legends."));
         assert!(p.contains("- HINT\n- t = true only"));
         assert!(p.contains("- [ingame] Stizza90 (Vayne): mid top huge gap\n"));
         assert!(p.ends_with("0 [ingame] Shaclowns (Shaco) [me]: gg\n"));
+        // Channel and team when known.
+        let m = Input {
+            source: "ingame".into(),
+            sender: "ScoobySniffer (Cassiopeia)".into(),
+            text: "shaco on drake".into(),
+            channel: "all".into(),
+            team: "ally".into(),
+            ..Default::default()
+        };
+        assert_eq!(line(&m), "[ingame, all chat] ScoobySniffer (Cassiopeia) [ally]: shaco on drake");
     }
 
     #[test]

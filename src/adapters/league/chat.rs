@@ -105,10 +105,12 @@ fn parse_head(raw: &str) -> Option<Line> {
     }
     // Channel "[All]", "[Alle]", "[Team]", "[Party]".
     let mut has_channel = false;
+    let mut channel_name = "";
     for channel in ["[All]", "[Alle]", "[Team]", "[Party]", "(All)", "(Alle)", "(Team)"] {
         if rest.get(..channel.len()).map(|c| c.eq_ignore_ascii_case(channel)).unwrap_or(false) {
             rest = rest[channel.len()..].trim_start();
             has_channel = true;
+            channel_name = if channel.to_lowercase().contains("all") { "all" } else { "team" };
             break;
         }
     }
@@ -129,7 +131,7 @@ fn parse_head(raw: &str) -> Option<Line> {
     if timestamp.is_empty() && !has_channel && !sender.contains('(') {
         return None;
     }
-    Some(Line { timestamp, sender: sender.to_string(), text: text.to_string() })
+    Some(Line { timestamp, sender: sender.to_string(), text: text.to_string(), channel: channel_name.to_string() })
 }
 
 /// Summoner spells, as they appear in pings like "Sona Flash".
@@ -185,8 +187,10 @@ mod tests {
     fn lines() {
         assert_eq!(
             parse_line("[12:34] [All] Kevin (Ahri): gg ez noobs"),
-            Some(Line { timestamp: "12:34".into(), sender: "Kevin (Ahri)".into(), text: "gg ez noobs".into() })
+            Some(Line { timestamp: "12:34".into(), sender: "Kevin (Ahri)".into(), text: "gg ez noobs".into(), channel: "all".into() })
         );
+        assert_eq!(parse_line("[Team] Kevin (Ahri): drag").map(|l| l.channel), Some("team".into()));
+        assert_eq!(parse_line("Kevin (Ahri): drag").map(|l| l.channel), Some(String::new()));
         assert_eq!(parse_line("Kevin (Ahri): drag 1 min").map(|l| l.text), Some("drag 1 min".into()));
         assert_eq!(parse_line("Kevin has slain Tom for first blood!"), None);
         assert_eq!(parse_line("Dragon: 1:20"), None);

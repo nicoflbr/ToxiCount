@@ -50,6 +50,12 @@ pub struct Message {
     /// Set when the player corrected the rating on the statistics page: what the model said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corrected: Option<Original>,
+    /// Chat channel if read: "all" (enemies can read it too) or "team".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub channel: String,
+    /// "ally" or "enemy" when the game told the teams, empty if unknown.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub team: String,
 }
 
 /// The model's rating before a manual correction.
@@ -142,6 +148,8 @@ impl Game {
             translation: None,
             lang: None,
             corrected: None,
+            channel: String::new(),
+            team: String::new(),
         });
     }
 

@@ -72,15 +72,44 @@ impl Lcu {
     }
 
     fn request(&self, path: &str) -> std::io::Result<Vec<u8>> {
+        get_local(&self.tls, self.port, Some(&self.auth), path)
+    }
+
+    /// Champions in the running match and whether they are on the player's team, from the
+    /// game's Live Client Data API (port 2999, only while a match runs, no login needed).
+    /// Only champions and teams are kept, no player names.
+    pub fn live_players(&self) -> Option<Vec<crate::adapters::Player>> {
+        let body = get_local(&self.tls, 2999, None, "/liveclientdata/allgamedata").ok()?;
+        let data: Value = serde_json::from_slice(&body).ok()?;
+        parse_live_players(&data)
+    }
+}
+
+/// Own team from `activePlayer`, then every champion with its side.
+pub fn parse_live_players(data: &Value) -> Option<Vec<crate::adapters::Player>> {
+    let me = data["activePlayer"]["riotId"].as_str().or(data["activePlayer"]["summonerName"].as_str())?;
+    let all = data["allPlayers"].as_array()?;
+    let id = |p: &Value| p["riotId"].as_str().or(p["summonerName"].as_str()).unwrap_or("").to_string();
+    let own_team = all.iter().find(|p| id(p) == me)?["team"].as_str()?.to_string();
+    let players: Vec<crate::adapters::Player> = all
+        .iter()
+        .filter_map(|p| {
+            let character = p["championName"].as_str()?.to_string();
+            Some(crate::adapters::Player { character, ally: p["team"].as_str() == Some(own_team.as_str()) })
+        })
+        .collect();
+    (!players.is_empty()).then_some(players)
+}
+
+/// GET to a local HTTPS port of the client or the game (self-signed certificate).
+fn get_local(tls: &native_tls::TlsConnector, port: u16, auth: Option<&str>, path: &str) -> std::io::Result<Vec<u8>> {
         let error = |t: &str| std::io::Error::other(t.to_string());
-        let tcp = TcpStream::connect_timeout(&([127, 0, 0, 1], self.port).into(), Duration::from_secs(2))?;
+        let tcp = TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_secs(2))?;
         tcp.set_read_timeout(Some(Duration::from_secs(5)))?;
         tcp.set_write_timeout(Some(Duration::from_secs(5)))?;
-        let mut s = self.tls.connect("127.0.0.1", tcp).map_err(|e| error(&e.to_string()))?;
-        let req = format!(
-            "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAuthorization: Basic {}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
-            self.port, self.auth
-        );
+        let mut s = tls.connect("127.0.0.1", tcp).map_err(|e| error(&e.to_string()))?;
+        let auth = auth.map(|a| format!("Authorization: Basic {a}\r\n")).unwrap_or_default();
+        let req = format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{auth}Accept: application/json\r\nConnection: close\r\n\r\n");
         s.write_all(req.as_bytes())?;
         let mut raw = Vec::new();
         // With "Connection: close" the stream ends after the response.
@@ -97,6 +126,23 @@ impl Lcu {
         } else {
             Ok(body.to_vec())
         }
+}
+
+#[cfg(test)]
+mod live_tests {
+    #[test]
+    fn players_with_sides() {
+        let data = serde_json::json!({
+            "activePlayer": { "riotId": "ShacIowns#EUW" },
+            "allPlayers": [
+                { "riotId": "ShacIowns#EUW", "championName": "Shaco", "team": "ORDER" },
+                { "riotId": "ScoobySniffer#123", "championName": "Cassiopeia", "team": "ORDER" },
+                { "riotId": "Gegner#1", "championName": "Udyr", "team": "CHAOS" }
+            ]
+        });
+        let p = super::parse_live_players(&data).unwrap();
+        assert_eq!(p.iter().map(|p| (p.character.as_str(), p.ally)).collect::<Vec<_>>(), [("Shaco", true), ("Cassiopeia", true), ("Udyr", false)]);
+        assert!(super::parse_live_players(&serde_json::json!({})).is_none());
     }
 }
 

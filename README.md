@@ -31,6 +31,7 @@ This is a beta: expect rough edges, especially with OCR on unusual resolutions o
 - Your own messages are shown in the game details but never rated or counted. In game they are recognized by your Riot ID name.
 - Double readings of the same line (also a minute later, or with a misread sender), text leaking in from the next line (e.g. `[censored] COMMON`) and kill feed lines are filtered out. Misread or cut off sender names are matched to the known player, mostly by the champion.
 - The same player repeating the same text gets the same rating.
+- Chat channel (`[All]` / `[Team]`) and the teams (from the game's local Live Client Data API, champions and sides only) are passed to the rating. A teammate who gives away your position or plans in all chat (`shaco on drake`) counts as sabotage and is rated as toxic; the same call in team chat is normal coordination.
 - Words hidden by League's profanity filter show up as `[censored]`. Insults like `go [censored] yourself` are rated as toxic; a `[censored]` next to garbled text is treated as a reading gap. Turning the filter off gives more accurate ratings.
 
 ## Rating
