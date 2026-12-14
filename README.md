@@ -6,6 +6,8 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 
 <p align="center"><img src="docs/images/story-cards.png" alt="Story images: game card, all games, badge" width="760"></p>
 
+<!-- Overlay screenshot from a real game goes here: docs/images/overlay.png -->
+
 *Screenshots use made-up demo data.*
 
 ## Download and install (beta)
@@ -25,7 +27,7 @@ This is a beta: expect rough edges, especially with OCR on unusual resolutions o
 - Words hidden by League's profanity filter show up as `[censored]` and are rated as toxic. Turning the filter off gives more accurate ratings.
 
 ## Rating
-Batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged.
+By default messages are rated with Claude; a local model through Ollama works too (see below), and either can stand in for the other. Claude ratings are batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged.
 
 One-time setup, because the CLI has to run without an interactive login:
 ```powershell
@@ -51,7 +53,7 @@ It needs about 5 GB of video memory and runs next to League on a 12 GB card. In 
 Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (no token, expired token, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.
 
 ## Usage
-- Start `target\release\toxicount.exe`. The overlay sits top right, can be dragged outside of games and lets clicks through in game.
+- Start `toxicount.exe` (or `target\release\toxicount.exe` when built yourself). The overlay sits top right, can be dragged outside of games and lets clicks through in game.
 - **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
 - **Reset statistics** on the statistics page moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
 - **Wrong rating?** In the game details, hover a message and pick the right category (+, =, &minus;, tox). Counts and badges follow the correction; the model's rating stays visible. Every correction is also written to `Documents\ToxiCount\corrections.jsonl` (message, context, model and your rating), a local test and training set that is never uploaded.
