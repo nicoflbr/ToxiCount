@@ -183,12 +183,15 @@ fn check_mode(mode: &str, cfg: &config::Config) {
         // HKCU\...\Run. The watcher starts ToxiCount as soon as the League client is running.
         "--install-autostart" => out += &install_autostart(),
         "--remove-autostart" => {
-            let ok = std::process::Command::new("reg")
-                .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/f"])
-                .status()
-                .map(|s| s.success())
-                .unwrap_or(false);
-            out += &format!("Autostart entry removed: {}\n", if ok { "ok" } else { "not found" });
+            out += &format!("Autostart entry removed: {}\n", if remove_autostart() { "ok" } else { "not found" });
+        }
+        // Used by the uninstaller: deletes the player's data from the world leaderboard.
+        "--leaderboard-leave" => {
+            leaderboard::init(&cfg.leaderboard_url);
+            match leaderboard::leave() {
+                Ok(()) => out += "World leaderboard: left, online data deleted (or never joined)\n",
+                Err(e) => out += &format!("World leaderboard: leaving failed: {e}\n"),
+            }
         }
         // Rates sample messages with the configured backend (some in other languages, to test the translation).
         "--claude-test" | "--rating-test" => {
@@ -267,25 +270,49 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => out += "Unknown mode. Available: --setup, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --watch\n",
+        _ => out += "Unknown mode. Available: --setup, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --leaderboard-leave, --watch\n",
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);
 }
 
-/// Autostart: copies the program to the data folder and registers the watcher under
-/// HKCU\...\Run. The watcher starts ToxiCount as soon as the League client is running.
+/// Whether this copy was installed by the Windows installer (its uninstaller sits next to it).
+/// Then the program stays where it is: autostart uses it directly and updates come from the installer.
+pub fn installed_by_installer() -> bool {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("unins000.exe").exists())).unwrap_or(false)
+}
+
+/// Removes the autostart entry. Returns whether there was one.
+pub fn remove_autostart() -> bool {
+    std::process::Command::new("reg")
+        .args(["delete", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/f"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+/// Autostart: registers the watcher under HKCU\...\Run. The watcher starts ToxiCount as soon as
+/// the League client is running. Without the installer the program is first copied to the data
+/// folder, so the zip folder can be deleted.
 pub fn install_autostart() -> String {
     let mut out = String::new();
-    let target_dir = config::data_dir().join("app");
-    let _ = std::fs::create_dir_all(&target_dir);
-    let target = target_dir.join("toxicount.exe");
     let source = std::env::current_exe().unwrap_or_default();
-    if source != target {
-        if let Err(e) = std::fs::copy(&source, &target) {
-            out += &format!("Cannot copy program (is ToxiCount running from there?): {e}\n");
+    let copy = config::data_dir().join("app").join("toxicount.exe");
+    let target = if installed_by_installer() {
+        // A copy from an earlier zip install would be outdated; it is only a program copy.
+        if copy.exists() && copy != source {
+            let _ = std::fs::remove_file(&copy);
         }
-    }
+        source
+    } else {
+        let _ = std::fs::create_dir_all(copy.parent().unwrap_or(&copy));
+        if source != copy {
+            if let Err(e) = std::fs::copy(&source, &copy) {
+                out += &format!("Cannot copy program (is ToxiCount running from there?): {e}\n");
+            }
+        }
+        copy
+    };
     let value = format!("\"{}\" --watch", target.display());
     let ok = std::process::Command::new("reg")
         .args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/t", "REG_SZ", "/d", &value, "/f"])
@@ -357,7 +384,9 @@ impl eframe::App for Overlay {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new("ToxiCount").strong().color(GOLD));
-                ui.label(egui::RichText::new("●").color(if connected { GREEN } else { GREY }));
+                // Status dot drawn by hand: the built-in fonts have no "●" glyph (showed as a box).
+                let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                ui.painter().circle_filled(dot.center(), 4.0, if connected { GREEN } else { GREY });
                 let phase = if phase.is_empty() { "Game not running" } else { phase.as_str() };
                 ui.label(egui::RichText::new(phase).color(GREY).small());
             });

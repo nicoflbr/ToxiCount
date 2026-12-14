@@ -6,15 +6,21 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 
 <p align="center"><img src="docs/images/story-cards.png" alt="Story images: game card, all games, badge" width="760"></p>
 
-<!-- Overlay screenshot from a real game goes here: docs/images/overlay.png -->
+<p align="center"><img src="docs/images/overlay.png" alt="Overlay in game: positive, negative and toxic messages of the running game" width="375"></p>
 
-*Screenshots use made-up demo data.*
+*The overlay is from a real game; the other screenshots use made-up demo data.*
 
 ## Download and install (beta)
-1. Download `toxicount-<version>-windows-x64.zip` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and unzip it anywhere.
-2. Requirements: Windows 10/11, Microsoft Edge (for the image export), and either the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup) or [Ollama](https://ollama.com) with a local model.
-3. Start `toxicount.exe`. On the first start a short setup asks three things: who rates the messages (it checks what is installed and recommends a choice), whether you want to join the world leaderboard (with a display name), and whether ToxiCount should start automatically with League. Open it again any time with `toxicount.exe --setup`.
+1. Download `toxicount-<version>-setup.exe` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and run it. No admin rights needed; it installs to your user folder and adds ToxiCount to the Start menu (and, if you like, the desktop).
+2. Windows may show *Windows protected your PC*, because the beta is not signed. Click **More info**, then **Run anyway**.
+3. At the end of the installation ToxiCount starts, and a short setup asks three things: who rates the messages (it checks what is installed and recommends a choice), whether you want to join the world leaderboard (with a display name), and whether ToxiCount should start automatically with League. Open it again any time from the Start menu (*ToxiCount setup*).
 4. Set League to borderless or windowed mode so the in-game chat can be read.
+
+Requirements: Windows 10/11, Microsoft Edge (for the image export), and either the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup) or [Ollama](https://ollama.com) with a local model.
+
+**Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*, *Uninstall*. It also removes the autostart, offers to delete your world leaderboard entry and asks whether to keep your statistics and settings (`Documents\ToxiCount`).
+
+Without installer: the zip `toxicount-<version>-windows-x64.zip` contains just `toxicount.exe`; unzip it anywhere and start it.
 
 This is a beta: expect rough edges, especially with OCR on unusual resolutions or chat sizes. Please report problems as GitHub issues.
 
@@ -62,7 +68,7 @@ Choose in the setup or in the **Rating** section of the statistics page; the pag
 ![Game list and details with every rated message](docs/images/game-details.png)
 
 ## Autostart with League
-Run once: `toxicount.exe --install-autostart`. This copies the program to `Documents\ToxiCount\app` and adds a watcher to Windows autostart. The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
+Switch it on in the setup, or run once: `toxicount.exe --install-autostart`. This adds a watcher to Windows autostart (the zip version first copies the program to `Documents\ToxiCount\app`). The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
 
 ## Images
 After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\images`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
@@ -82,6 +88,7 @@ The statistics page has a **World leaderboard** section: most insults collected,
 | Command | Checks |
 |---|---|
 | `toxicount.exe --setup` | Opens the setup again (rating, world leaderboard, autostart) |
+| `toxicount.exe --leaderboard-leave` | Leaves the world leaderboard and deletes your data there (used by the uninstaller) |
 | `toxicount.exe --client-test` | Connection to the League client |
 | `toxicount.exe --rating-test` | Rating through the configured backend (Claude CLI or Ollama); `--claude-test` still works |
 | `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_last.bmp` |
@@ -122,6 +129,7 @@ Rust (GNU toolchain) plus MinGW for `dlltool`:
 cargo build --release
 cargo test
 ```
+Installer: install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), then `installer\build.ps1` builds the exe and `target\installer\toxicount-<version>-setup.exe` (script: `installer\toxicount.iss`).
 
 ## License
 MIT, see [LICENSE](LICENSE).

@@ -39,7 +39,8 @@ pub fn run(cfg: &Config) -> eframe::Result<()> {
         std::thread::spawn(move || *s.lock().unwrap() = Some(rater::detect(&c)));
     }
     let lb = crate::leaderboard::settings();
-    let installed = std::env::current_exe().map(|p| p == config::data_dir().join("app").join("toxicount.exe")).unwrap_or(false);
+    let installed = !crate::installed_by_installer()
+        && std::env::current_exe().map(|p| p == config::data_dir().join("app").join("toxicount.exe")).unwrap_or(false);
     let app = Setup {
         page: Page::Rating,
         status,
@@ -148,7 +149,11 @@ impl Setup {
     fn autostart(&mut self, ui: &mut egui::Ui) {
         ui.heading("Start with League?");
         ui.add_space(6.0);
-        ui.label("ToxiCount can start by itself as soon as the League client runs and quit again after it closes. For this the program is copied to Documents\\ToxiCount\\app and a small watcher is added to Windows autostart.");
+        if crate::installed_by_installer() {
+            ui.label("ToxiCount can start by itself as soon as the League client runs and quit again after it closes. For this a small watcher is added to Windows autostart.");
+        } else {
+            ui.label("ToxiCount can start by itself as soon as the League client runs and quit again after it closes. For this the program is copied to Documents\\ToxiCount\\app and a small watcher is added to Windows autostart.");
+        }
         ui.add_space(10.0);
         ui.checkbox(&mut self.autostart, "Start ToxiCount automatically with League");
     }
@@ -177,6 +182,7 @@ impl Setup {
             let out = crate::install_autostart();
             self.summary.push(if out.contains("FAILED") || out.contains("Cannot") { format!("Autostart: problem: {}", out.lines().next().unwrap_or("")) } else { "Autostart with League: on".into() });
         } else {
+            crate::remove_autostart();
             self.summary.push("Autostart: off (start toxicount.exe yourself)".into());
         }
         config::log(&format!("Setup finished: {}", self.summary.join("; ")));
