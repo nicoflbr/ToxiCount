@@ -8,7 +8,7 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 
 <p align="center"><img src="docs/images/overlay.png" alt="Overlay: status, last game and its positive, negative and toxic messages" width="319"></p>
 
-*The overlay is from a real game; the other screenshots use made-up demo data.*
+*The overlay is from a real game (after the game, with the buttons shown); the other screenshots use made-up demo data.*
 
 ## Download and install (beta)
 1. Download `toxicount-<version>-setup.exe` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and run it. No admin rights needed; it installs to your user folder and adds ToxiCount to the Start menu (and, if you like, the desktop).
@@ -59,16 +59,24 @@ It needs about 5 GB of video memory and runs next to League on a 12 GB card. In 
 Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (no token, expired token, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.
 
 ## Usage
-- Start `toxicount.exe` (or `target\release\toxicount.exe` when built yourself). The overlay sits top right, can be dragged outside of games and lets clicks through in game.
-- **Statistics** button: page `http://127.0.0.1:8770/` with totals, trend, win vs loss comparison, list of all games and toxic messages per game.
-- **Reset statistics** on the statistics page moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
+Start ToxiCount from the Start menu or the desktop icon, or let it start with League (see *Autostart*).
+
+**Overlay.** A small window, top right by default; drag it anywhere outside of games, in game it lets clicks through. It shows:
+- the dot (green: connected to the League client, grey: client not running) and the phase (*Client open*, *In queue*, *In game*, *Post game* ...),
+- positive, negative and toxic messages of the running game, the latest insult, or after a game the counts of the last game with win or loss,
+- new badges, and the rating state (*Rating ready*, messages still pending, or a warning when rating is paused),
+- outside of games the buttons **Statistics**, **Images** and **Quit**.
+
+**Statistics page** (`http://127.0.0.1:8770/`, button *Statistics*, also in the Start menu): totals, trend per game, wins vs losses, top 10 insults, badges, the rating choice, the world leaderboard and every game with all its rated messages.
 - **Wrong rating?** In the game details, hover a message and pick the right category (+, =, &minus;, tox). Counts and badges follow the correction; the model's rating stays visible. Every correction is also written to `Documents\ToxiCount\corrections.jsonl` (message, context, model and your rating), a local test and training set that is never uploaded.
-- Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `log.txt`).
+- **Reset statistics** moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
+
+Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `images\`, `log.txt`).
 
 ![Game list and details with every rated message](docs/images/game-details.png)
 
 ## Autostart with League
-Switch it on in the setup, or run once: `toxicount.exe --install-autostart`. This adds a watcher to Windows autostart (the zip version first copies the program to `Documents\ToxiCount\app`). The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. After rebuilding, run the command again to update the copy (quit the watcher first). Remove with `--remove-autostart`.
+Switch it on in the setup, or run once: `toxicount.exe --install-autostart`. This adds a watcher to Windows autostart (the zip version first copies the program to `Documents\ToxiCount\app`). The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. Turn it off in the setup or with `--remove-autostart`; uninstalling removes it too. With the zip version, run `--install-autostart` again after an update to refresh the copy (quit the watcher first).
 
 ## Images
 After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\images`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
