@@ -2,7 +2,7 @@
 //! through Ollama (no subscription needed, faster, less accurate; see README).
 //! Both get the same prompt and return the same JSON list, parsed by `claude::parse_response`.
 
-use crate::claude::{self, GameInfo, Input, Verdict};
+use crate::claude::{self, GameInfo, Input, Insult, Verdict};
 use crate::config::Config;
 use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
@@ -24,9 +24,25 @@ fn schema() -> serde_json::Value {
                 "s": { "type": "string", "enum": ["pos", "neg", "neu", "ping"] },
                 "t": { "type": "boolean" },
                 "l": { "type": "string" },
-                "e": { "type": "string" }
+                "e": { "type": "string" },
+                "o": { "type": "integer", "minimum": 1, "maximum": 10 }
             },
             "required": ["i", "s", "t"]
+        }
+    })
+}
+
+/// Output format for Ollama when only the originality is asked.
+fn originality_schema() -> serde_json::Value {
+    serde_json::json!({
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "i": { "type": "integer" },
+                "o": { "type": "integer", "minimum": 1, "maximum": 10 }
+            },
+            "required": ["i", "o"]
         }
     })
 }
@@ -63,17 +79,32 @@ impl Backend {
     }
 
     pub fn rate(&self, game: &GameInfo, context: &[Input], messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
+        if messages.is_empty() {
+            return Ok(Vec::new());
+        }
+        let answer = self.run(&claude::prompt(game, context, messages), schema())?;
+        claude::parse_response(&answer, messages.len())
+    }
+
+    /// Rates only the originality of insults that are already known to be toxic.
+    pub fn rate_originality(&self, game: &GameInfo, insults: &[Insult]) -> Result<Vec<Option<u8>>, String> {
+        if insults.is_empty() {
+            return Ok(Vec::new());
+        }
+        let answer = self.run(&claude::originality_prompt(game, insults), originality_schema())?;
+        claude::parse_originality(&answer, insults.len())
+    }
+
+    /// Sends one prompt; Ollama is held to `format` (a JSON schema).
+    fn run(&self, prompt: &str, format: serde_json::Value) -> Result<String, String> {
         match self {
-            Backend::Claude { cli, model } => claude::rate(cli, model, game, context, messages),
+            Backend::Claude { cli, model } => claude::run(cli, model, prompt),
             Backend::Ollama { url, model } => {
-                if messages.is_empty() {
-                    return Ok(Vec::new());
-                }
                 let body = serde_json::json!({
                     "model": model,
-                    "prompt": claude::prompt(game, context, messages),
+                    "prompt": prompt,
                     "stream": false,
-                    "format": schema(),
+                    "format": format,
                     "think": false,
                     "keep_alive": "15m",
                     "options": { "temperature": 0, "num_ctx": 8192 }
@@ -85,7 +116,7 @@ impl Backend {
                     let error = json["error"].as_str().unwrap_or("unknown error");
                     return Err(format!("Ollama error: {error}"));
                 }
-                claude::parse_response(json["response"].as_str().unwrap_or(""), messages.len())
+                Ok(json["response"].as_str().unwrap_or("").to_string())
             }
         }
     }

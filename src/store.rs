@@ -47,6 +47,12 @@ pub struct Message {
     /// Language of a toxic message as ISO 639-1 code ("en", "de", "sv").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
+    /// How original an insult is, 1 (standard like "noob") to 10 (creative, witty).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub originality: Option<u8>,
+    /// The originality comes from the local model (less reliable); Claude rates it again when it can.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub originality_local: bool,
     /// Set when the player corrected the rating on the statistics page: what the model said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub corrected: Option<Original>,
@@ -77,6 +83,15 @@ impl Message {
             (None, None) => Some("en".into()),
             (None, Some(_)) => None,
         }
+    }
+
+    /// An insult from another player that still needs an originality rating: none yet, or
+    /// only one from the local model while Claude (`by_claude`) is available.
+    pub fn needs_originality(&self, by_claude: bool) -> bool {
+        self.toxic
+            && !self.own
+            && self.rating.is_some_and(|r| r != Rating::Ping)
+            && (self.originality.is_none() || (self.originality_local && by_claude))
     }
 }
 
@@ -147,6 +162,8 @@ impl Game {
             toxic: false,
             translation: None,
             lang: None,
+            originality: None,
+            originality_local: false,
             corrected: None,
             channel: String::new(),
             team: String::new(),

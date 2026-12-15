@@ -42,6 +42,7 @@
   .fix button { font: 11px "Segoe UI", sans-serif; background: #1f2330; color: var(--muted); border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; cursor: pointer; }
   .fix button:hover { color: var(--text); } .fix button.on { color: var(--accent); border-color: var(--accent); }
   .corrected { color: var(--accent); }
+  .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
   .empty { color: var(--muted); padding: 20px; text-align: center; }
   svg text { fill: var(--muted); font-size: 11px; }
   .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin-top: 6px; }
@@ -93,7 +94,10 @@
 
   <section>
     <h2>Top 10 insults</h2>
-    <div class="card" id="top"></div>
+    <div class="two">
+      <div class="card"><h3>Most frequent</h3><div id="top"></div></div>
+      <div class="card"><h3>Most original</h3><div id="original"></div></div>
+    </div>
   </section>
 
   <section>
@@ -126,6 +130,7 @@
 </main>
 <div id="share"><div class="card" id="share-content"></div></div>
 <script src="/badges.js"></script>
+<script src="/insults.js"></script>
 <script>
 let data = { games: [], running: null };
 let selected = null;
@@ -218,26 +223,31 @@ function compare() {
   document.getElementById("compare").innerHTML = card("Wins", group("win")) + card("Losses", group("loss"));
 }
 
-// Group identical insults: case, spaces and trailing punctuation do not matter.
 function topInsults() {
-  const groups = new Map();
-  for (const g of data.games) for (const m of g.messages) {
-    if (!m.toxic) continue;
-    const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
-    if (!key) continue;
-    const e = groups.get(key) || { text: m.text.trim(), translation: m.translation, count: 0, games: new Set(), last: 0 };
-    e.count++; e.games.add(g.id); e.last = Math.max(e.last, m.time_ms);
-    groups.set(key, e);
-  }
-  const top = [...groups.values()].sort((a, b) => b.count - a.count || b.last - a.last).slice(0, 10);
+  const top = mostFrequentInsults(data.games, 10);
   const el = document.getElementById("top");
   if (!top.length) { el.innerHTML = '<div class="empty">No toxic messages yet</div>'; return; }
   const max = top[0].count;
-  el.innerHTML = `<table class="top"><thead><tr><th>#</th><th>Message</th><th style="width:40%"></th><th>Count</th><th>Games</th><th>Last seen</th></tr></thead><tbody>` +
-    top.map((e, i) => `<tr><td class="muted">${i + 1}</td><td class="tox">${esc(e.text)}${e.translation ? ` <span class="muted">(EN: ${esc(e.translation)})</span>` : ""}</td>
+  el.innerHTML = `<table class="top"><thead><tr><th>#</th><th>Message</th><th style="width:30%"></th><th>Count</th><th>Games</th></tr></thead><tbody>` +
+    top.map((e, i) => `<tr title="Last seen ${dateTime(e.last)}"><td class="muted">${i + 1}</td><td class="tox">${insultText(e)}</td>
       <td><div class="bar"><div style="width:${100 * e.count / max}%;background:var(--tox)"></div></div></td>
-      <td>${e.count}</td><td class="muted">${e.games.size}</td><td class="muted">${dateTime(e.last)}</td></tr>`).join("") +
+      <td>${e.count}</td><td class="muted">${e.games.size}</td></tr>`).join("") +
     `</tbody></table>`;
+  document.getElementById("original").innerHTML = originalTable(data.games, "No rated insults yet");
+}
+
+const insultText = e => `${esc(e.text)}${e.translation ? ` <span class="muted">(EN: ${esc(e.translation)})</span>` : ""}`;
+
+// Top 10 by originality (1 to 10, rated by Claude; * = only the local model rated it).
+function originalTable(games, empty) {
+  const top = mostOriginalInsults(games, 10);
+  if (!top.length) return `<div class="empty">${empty}</div>`;
+  const local = top.some(e => e.originalityLocal);
+  return `<table class="top"><thead><tr><th>#</th><th>Message</th><th style="width:30%"></th><th>Score</th><th>Count</th></tr></thead><tbody>` +
+    top.map((e, i) => `<tr><td class="muted">${i + 1}</td><td class="tox">${insultText(e)}</td>
+      <td><div class="bar"><div style="width:${10 * e.originality}%;background:var(--accent)"></div></div></td>
+      <td title="Originality">${originalityText(e)}</td><td class="muted">${e.count}</td></tr>`).join("") +
+    `</tbody></table>` + (local ? `<p class="muted" style="font-size:12px">* rated by the local model, Claude rates it again when available</p>` : "");
 }
 
 function drawBadges() {
@@ -272,7 +282,8 @@ function detail() {
   let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
     <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? " · " + pings + " pings ignored" : ""}</span></p>`;
   if (toxic.length) {
-    html += `<h2 class="tox" style="margin-top:8px">Toxic messages</h2>` + toxic.map(m => message(m, g)).join("");
+    html += `<h2 style="margin-top:8px">Most original insults</h2>` + originalTable([g], "Not rated yet");
+    html += `<h2 class="tox">Toxic messages</h2>` + toxic.map(m => message(m, g)).join("");
     html += `<h2>All messages</h2>`;
   }
   html += chat.length ? chat.map(m => message(m, g)).join("") : '<div class="empty">No messages</div>';
@@ -285,6 +296,7 @@ const ratingName = (r, t) => t ? "toxic" : (r || "pending");
 function message(m, g) {
   const cls = m.own ? "" : m.toxic ? "toxic" : (m.rating || "");
   let state = m.own ? "you, not counted" : (m.rating || "pending") + (m.toxic ? " · toxic" : "");
+  if (m.toxic && m.originality) state += ` · originality ${m.originality}/10${m.originality_local ? " (local)" : ""}`;
   if (m.corrected) state += ` · <span class="corrected">corrected (model: ${ratingName(m.corrected.rating, m.corrected.toxic)})</span>`;
   let fix = "";
   if (!m.own && m.rating && g) {

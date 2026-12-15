@@ -35,6 +35,7 @@
   li .t { color: var(--tox); font-weight: 600; overflow: hidden; text-overflow: ellipsis; }
   li .en { color: var(--muted); font-size: 22px; overflow: hidden; text-overflow: ellipsis; }
   li .x { margin-left: auto; color: var(--muted); flex: none; }
+  li .o { color: var(--accent); font-weight: 700; }
   .empty { color: var(--muted); padding: 12px 0; }
   .spacer { flex: 1; }
   .repo { margin-top: 18px; display: flex; align-items: center; justify-content: center; gap: 14px; font-size: 30px; font-weight: 600; color: var(--accent);
@@ -54,6 +55,7 @@
 <body>
 <div id="content"></div>
 <script src="/badges.js"></script>
+<script src="/insults.js"></script>
 <script>
 const DATA = /*DATA*/null;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -65,26 +67,25 @@ function count(games) {
   for (const g of games) for (const m of g.messages) { if (m.rating === "ping" || m.own) continue; c.messages++; if (m.rating) c[m.rating]++; if (m.toxic) c.toxic++; }
   return c;
 }
-function insults(games, max) {
-  const map = new Map();
-  for (const g of games) for (const m of g.messages) {
-    if (!m.toxic || m.own) continue;
-    const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
-    if (!key) continue;
-    const e = map.get(key) || { text: m.text.trim(), en: m.translation, count: 0 };
-    e.count++; map.set(key, e);
-  }
-  return [...map.values()].sort((a, b) => b.count - a.count).slice(0, max);
-}
 const stat = (v, n, cls) => `<div class="stat"><div class="v ${cls}">${v}</div><div class="n">${n}</div></div>`;
 function share(c) {
   const total = c.positive + c.negative, p = total ? Math.round(100 * c.positive / total) : 0;
   return `<div class="share"><div class="head"><span>Share positive</span><b>${total ? p + " %" : "-"}</b></div>
     <div class="bar"><div style="width:${p}%;background:var(--pos)"></div><div style="width:${total ? 100 - p : 0}%;background:var(--neg)"></div></div></div>`;
 }
-function list(entries) {
-  if (!entries.length) return '<div class="empty">No toxic messages. Clean game!</div>';
-  return "<ol>" + entries.map((e, i) => `<li><span class="nr">${i + 1}</span><span class="text"><span class="t">${esc(e.text)}</span>${e.en ? `<span class="en">${esc(e.en)}</span>` : ""}</span><span class="x">${e.count > 1 ? e.count + "x" : ""}</span></li>`).join("") + "</ol>";
+// right: what stands on the right of each entry.
+function list(entries, right, empty) {
+  if (!entries.length) return `<div class="empty">${empty}</div>`;
+  return "<ol>" + entries.map((e, i) => `<li><span class="nr">${i + 1}</span><span class="text"><span class="t">${esc(e.text)}</span>${e.translation ? `<span class="en">${esc(e.translation)}</span>` : ""}</span><span class="x">${right(e)}</span></li>`).join("") + "</ol>";
+}
+const times = e => e.count > 1 ? e.count + "x" : "";
+const score = e => `<span class="o">${originalityText(e)}</span>`;
+// Most frequent and most original insults, n of each.
+function insultLists(games, n, clean) {
+  const frequent = mostFrequentInsults(games, n);
+  if (!frequent.length) return `<h2>Insults</h2><div class="empty">${clean}</div>`;
+  return `<h2>Most frequent insults</h2>${list(frequent, times, "")}
+    <h2>Most original insults</h2>${list(mostOriginalInsults(games, n), score, "Not rated yet")}`;
 }
 const REPO = "github.com/nicoflbr/ToxiCount";
 const footer = right => `<div class="spacer"></div><footer><span>ToxiCount · LoL chat analysis</span><span>${right}</span></footer>
@@ -102,7 +103,7 @@ function gameCard(g) {
     <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(c.messages, "messages read", "")}</div>
     ${share(c)}
     ${badgeRow}
-    <h2>Insults this game</h2>${list(insults([g], unlocked.length ? 3 : 5))}
+    ${insultLists([g], unlocked.length ? 2 : 3, "No toxic messages. Clean game!")}
     ${footer("Game card")}`;
 }
 
@@ -116,7 +117,7 @@ function overallCard(games) {
     <span class="pill other">${real.length} ${real.length === 1 ? "game" : "games"} · ${wins}W ${losses}L</span>
     <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(real.length ? (c.toxic / real.length).toFixed(1) : "-", "toxic per game", "tox")}</div>
     ${share(c)}
-    <h2>Top insults</h2>${list(insults(real, 5))}
+    ${insultLists(real, 3, "No toxic messages yet.")}
     ${footer("Overall stats")}`;
 }
 
@@ -145,6 +146,12 @@ if (DATA && DATA.badge) {
   el.innerHTML = g ? gameCard(g) : '<div class="empty">Game not found</div>';
 } else if (DATA) {
   el.innerHTML = overallCard(DATA.games);
+}
+// Long insults with translations can overflow the card: drop entries from the longer list.
+for (let lists = [...el.querySelectorAll("ol")]; el.scrollHeight > el.clientHeight;) {
+  const longest = lists.filter(l => l.children.length > 1).sort((a, b) => b.children.length - a.children.length)[0];
+  if (!longest) break;
+  longest.lastElementChild.remove();
 }
 </script>
 </body>

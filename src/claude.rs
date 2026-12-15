@@ -54,7 +54,16 @@ pub struct Verdict {
     pub translation: Option<String>,
     /// Language of a toxic message (ISO 639-1).
     pub lang: Option<String>,
+    /// Originality of an insult, 1 to 10 (see `ORIGINALITY`).
+    pub originality: Option<u8>,
 }
+
+/// How original an insult is: the same rules for the rating prompt and the catch-up prompt.
+const ORIGINALITY: &str = "1 to 10. Rate only creativity and wit, not how harsh or offensive it is. \
+1-2: standard insults and plain swearing (\"noob\", \"idiot\", \"trash\", \"kys\", \"[censored] you\", \"uninstall\"). \
+3-4: common phrases or a small twist on them. \
+5-7: aimed at the situation, the game or the player's character, a fitting comparison. \
+8-10: really creative or witty: wordplay, vivid images, unexpected and funny.";
 
 /// Finds the CLI: configuration, then PATH, then the copy inside the Claude desktop app.
 pub fn find(configured: &str) -> Option<PathBuf> {
@@ -108,10 +117,12 @@ For each message:\n\
 - [censored] stands for a swear word hidden by the game's filter. Messages like \"go [censored] yourself\", \"[censored] you\", \"[censored] yourself\" are insults: s = \"neg\", t = true. Garbled characters in the middle of a sentence can also be a filtered swear word. But [censored] can also be a text recognition artifact (a gap in the line): if the words around it do not form an insult, ignore [censored] and rate the rest, e.g. \"Vayne [censored] r razor\" is a ping, \"mb sry [censored] ProVenT\" is an apology, \"[censored] n go with me\" is coordination. A [censored] next to garbled or meaningless words is an artifact, not toxic.\n\
 - l: only if t = true: the language of the message as ISO 639-1 code (\"en\", \"de\", \"sv\" ...). Otherwise omit l.\n\
 - e: only if t = true and the message is not in English: a short English translation of its meaning, without explanation. English messages containing [censored] count as English: no e. Otherwise omit e.\n\
+- o: only if t = true: how original the insult is, {}\n\
 Reply only with a JSON array, one entry per message, without any other text:\n\
-[{{\"i\":0,\"s\":\"neu\",\"t\":false}},{{\"i\":1,\"s\":\"neg\",\"t\":true,\"l\":\"de\",\"e\":\"uninstall the game, idiot\"}}]\n",
+[{{\"i\":0,\"s\":\"neu\",\"t\":false}},{{\"i\":1,\"s\":\"neg\",\"t\":true,\"l\":\"de\",\"e\":\"uninstall the game, idiot\",\"o\":2}}]\n",
         game.name.replace(['\n', '\r'], " "),
         game.hints,
+        ORIGINALITY,
     );
     if !context.is_empty() {
         p.push_str("\nEarlier messages (context only, do not rate them):\n");
@@ -126,17 +137,21 @@ Reply only with a JSON array, one entry per message, without any other text:\n\
     p
 }
 
-/// Parses the CLI response. Missing entries stay `None`.
-pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, String> {
+/// The last complete JSON list in a response. The model sometimes corrects itself
+/// ("[...] Wait, ... Corrected: [...]"), so try the opening brackets from the back.
+fn last_list(text: &str) -> Result<serde_json::Value, String> {
     let end = text.rfind(']').ok_or("no JSON list in the response")?;
-    // The model sometimes corrects itself ("[...] Wait, ... Corrected: [...]"): the last
-    // complete list counts, so try the opening brackets from the back.
-    let list: serde_json::Value = text[..end]
+    text[..end]
         .match_indices('[')
         .map(|(i, _)| i)
         .rev()
         .find_map(|start| serde_json::from_str::<serde_json::Value>(&text[start..=end]).ok().filter(|v| v.is_array()))
-        .ok_or("no valid JSON list in the response")?;
+        .ok_or_else(|| "no valid JSON list in the response".to_string())
+}
+
+/// Parses the CLI response. Missing entries stay `None`.
+pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, String> {
+    let list = last_list(text)?;
     let mut out = vec![None; count];
     for e in list.as_array().ok_or("not a list")? {
         let Some(i) = e.get("i").and_then(|x| x.as_u64()).map(|x| x as usize) else { continue };
@@ -161,7 +176,58 @@ pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, 
             .and_then(|x| x.as_str())
             .map(|x| x.trim().to_lowercase())
             .filter(|x| toxic && (2..=3).contains(&x.len()) && x.chars().all(|c| c.is_ascii_lowercase()));
-        out[i] = Some(Verdict { rating, toxic, translation, lang });
+        let originality = toxic.then(|| score(e)).flatten();
+        out[i] = Some(Verdict { rating, toxic, translation, lang, originality });
+    }
+    Ok(out)
+}
+
+/// The originality "o" of an entry, if it is a whole number from 1 to 10.
+fn score(e: &serde_json::Value) -> Option<u8> {
+    let o = e.get("o")?;
+    let v = o.as_u64().or_else(|| o.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as u64))?;
+    (1..=10).contains(&v).then_some(v as u8)
+}
+
+/// An insult to rate for originality only (insults rated before the feature existed, or
+/// first rated by the local model).
+#[derive(Clone, Debug, Default)]
+pub struct Insult {
+    pub text: String,
+    /// English translation, if the insult is in another language.
+    pub translation: Option<String>,
+}
+
+/// Prompt that only rates originality.
+pub fn originality_prompt(game: &GameInfo, insults: &[Insult]) -> String {
+    let mut p = format!(
+        "Below are insults from the chat of the video game {}, already known to be toxic. The texts may contain \
+gaming slang or text recognition errors; [censored] stands for a swear word hidden by the game's filter.\n\
+For each insult give o: how original it is, {}\n\
+Reply only with a JSON array, one entry per insult, without any other text:\n\
+[{{\"i\":0,\"o\":2}},{{\"i\":1,\"o\":7}}]\n\nInsults:\n",
+        game.name.replace(['\n', '\r'], " "),
+        ORIGINALITY,
+    );
+    for (i, m) in insults.iter().enumerate() {
+        let text: String = m.text.replace(['\n', '\r'], " ").chars().take(300).collect();
+        p.push_str(&format!("{i} {text}"));
+        if let Some(t) = &m.translation {
+            let t: String = t.replace(['\n', '\r'], " ").chars().take(200).collect();
+            p.push_str(&format!(" (English: {t})"));
+        }
+        p.push('\n');
+    }
+    p
+}
+
+/// Parses the answer to `originality_prompt`. Missing entries stay `None`.
+pub fn parse_originality(text: &str, count: usize) -> Result<Vec<Option<u8>>, String> {
+    let mut out = vec![None; count];
+    for e in last_list(text)?.as_array().ok_or("not a list")? {
+        if let Some(i) = e.get("i").and_then(|x| x.as_u64()).map(|x| x as usize).filter(|i| *i < count) {
+            out[i] = score(e);
+        }
     }
     Ok(out)
 }
@@ -200,11 +266,8 @@ pub fn has_token() -> bool {
     oauth_token().is_some()
 }
 
-/// Calls the CLI. Usually takes a few seconds.
-pub fn rate(cli: &PathBuf, model: &str, game: &GameInfo, context: &[Input], messages: &[Input]) -> Result<Vec<Option<Verdict>>, String> {
-    if messages.is_empty() {
-        return Ok(Vec::new());
-    }
+/// Sends one prompt to the CLI and returns its answer. Usually takes a few seconds.
+pub fn run(cli: &PathBuf, model: &str, prompt: &str) -> Result<String, String> {
     // Own empty working folder, so no project files (CLAUDE.md) are loaded.
     let workdir = std::env::temp_dir().join("toxicount");
     let _ = std::fs::create_dir_all(&workdir);
@@ -237,7 +300,7 @@ pub fn rate(cli: &PathBuf, model: &str, game: &GameInfo, context: &[Input], mess
     let mut child = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {
         let mut stdin = child.stdin.take().ok_or("no stdin")?;
-        stdin.write_all(prompt(game, context, messages).as_bytes()).map_err(|e| format!("writing to CLI: {e}"))?;
+        stdin.write_all(prompt.as_bytes()).map_err(|e| format!("writing to CLI: {e}"))?;
     }
     let mut stdout = child.stdout.take().ok_or("no stdout")?;
     let mut stderr = child.stderr.take().ok_or("no stderr")?;
@@ -269,7 +332,7 @@ pub fn rate(cli: &PathBuf, model: &str, game: &GameInfo, context: &[Input], mess
         let reason: String = reason.chars().take(300).collect();
         return Err(format!("CLI error: {reason}"));
     }
-    parse_response(&out, messages.len())
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -279,8 +342,8 @@ mod tests {
     #[test]
     fn response_with_surrounding_text() {
         let r = parse_response("Here: [{\"i\":1,\"s\":\"neg\",\"t\":true,\"l\":\"DE\",\"e\":\"you idiot\"},{\"i\":0,\"s\":\"pos\",\"t\":false,\"l\":\"en\",\"e\":\"x\"}] done", 3).unwrap();
-        assert_eq!(r[0], Some(Verdict { rating: Rating::Positive, toxic: false, translation: None, lang: None }));
-        assert_eq!(r[1], Some(Verdict { rating: Rating::Negative, toxic: true, translation: Some("you idiot".into()), lang: Some("de".into()) }));
+        assert_eq!(r[0], Some(Verdict { rating: Rating::Positive, toxic: false, translation: None, lang: None, originality: None }));
+        assert_eq!(r[1], Some(Verdict { rating: Rating::Negative, toxic: true, translation: Some("you idiot".into()), lang: Some("de".into()), originality: None }));
         assert_eq!(r[2], None);
     }
 
@@ -308,7 +371,22 @@ mod tests {
     #[test]
     fn self_corrected_response() {
         let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"e\":\"x\"}]\n\nWait, it is English. Corrected:\n\n[{\"i\":0,\"s\":\"neg\",\"t\":false}]\n", 1).unwrap();
-        assert_eq!(r[0], Some(Verdict { rating: Rating::Negative, toxic: false, translation: None, lang: None }));
+        assert_eq!(r[0], Some(Verdict { rating: Rating::Negative, toxic: false, translation: None, lang: None, originality: None }));
+    }
+
+    #[test]
+    fn originality() {
+        // Only for toxic messages, only whole numbers from 1 to 10.
+        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"o\":7},{\"i\":1,\"s\":\"neg\",\"t\":false,\"o\":5},{\"i\":2,\"s\":\"neg\",\"t\":true,\"o\":11},{\"i\":3,\"s\":\"neg\",\"t\":true,\"o\":3.0},{\"i\":4,\"s\":\"neg\",\"t\":true,\"o\":\"8\"}]", 5).unwrap();
+        let o: Vec<Option<u8>> = r.iter().map(|v| v.as_ref().unwrap().originality).collect();
+        assert_eq!(o, [Some(7), None, None, Some(3), None]);
+        assert_eq!(parse_originality("ok: [{\"i\":1,\"o\":9},{\"i\":0,\"o\":0},{\"i\":5,\"o\":4}]", 2).unwrap(), [None, Some(9)]);
+        let p = originality_prompt(
+            &GameInfo { name: "League of Legends", hints: "" },
+            &[Insult { text: "noob".into(), translation: None }, Insult { text: "du idiot".into(), translation: Some("you idiot".into()) }],
+        );
+        assert!(p.ends_with("0 noob\n1 du idiot (English: you idiot)\n"));
+        assert!(prompt(&GameInfo { name: "x", hints: "" }, &[], &[]).contains("- o: only if t = true: how original the insult is, 1 to 10."));
     }
 
     #[test]

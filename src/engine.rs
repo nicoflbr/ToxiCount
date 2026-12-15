@@ -67,6 +67,8 @@ pub fn correct(shared: &Shared, game_id: &str, uid: u64, rating: Rating, toxic: 
         if !toxic {
             m.translation = None;
             m.lang = None;
+            m.originality = None;
+            m.originality_local = false;
         }
         m.corrected = (model.rating != Some(rating) || model.toxic != toxic).then_some(model);
         let record = serde_json::json!({
@@ -166,9 +168,10 @@ fn images_after_game(port: u16, shared: Shared, id: String) {
     std::thread::spawn(move || {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(120) {
+            // Pending ratings, and insults whose originality is not scored yet (card lists them).
             let pending = {
                 let s = shared.lock().unwrap();
-                s.last.as_ref().filter(|g| g.id == id).map(|g| g.counts().pending).unwrap_or(0)
+                s.last.as_ref().filter(|g| g.id == id).map(|g| g.counts().pending as usize + g.messages.iter().filter(|m| m.needs_originality(false)).count()).unwrap_or(0)
             };
             if pending == 0 {
                 break;
@@ -391,6 +394,8 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             m.toxic = false;
             m.translation = None;
             m.lang = None;
+            m.originality = None;
+            m.originality_local = false;
             m.corrected = None;
         }
         let mut added = false;
@@ -417,12 +422,14 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
                     .iter()
                     .rev()
                     .find(|m| m.rating.is_some() && !m.own && ocr::normalize(&m.text) == what && ocr::fold(&ocr::sender_name(&m.sender)) == who)
-                    .map(|m| (m.rating, m.toxic, m.lang.clone(), m.translation.clone()));
-                if let (Some((rating, toxic, lang, translation)), Some(m)) = (earlier, game.messages.last_mut()) {
+                    .map(|m| (m.rating, m.toxic, m.lang.clone(), m.translation.clone(), m.originality, m.originality_local));
+                if let (Some((rating, toxic, lang, translation, originality, local)), Some(m)) = (earlier, game.messages.last_mut()) {
                     m.rating = rating;
                     m.toxic = toxic;
                     m.lang = lang;
                     m.translation = translation;
+                    m.originality = originality;
+                    m.originality_local = local;
                 }
             }
         }
@@ -492,6 +499,85 @@ fn context_before(game: &Game, uid: u64) -> Vec<claude::Input> {
 /// Rates pending messages in batches. Backend and fallback come from config.json and can be
 /// changed while running (setup window, statistics page). When Claude fails and the local
 /// fallback is on, the local model rates for the next 5 minutes, then Claude is tried again.
+/// Rates the originality of up to one batch of insults that still need it, running games
+/// first. Returns whether there was anything to do.
+/// Stored games are only searched with `archive`, the running and the last game always.
+fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries: &mut HashMap<(String, u64), u32>, archive: bool) -> bool {
+    let by_claude = !backend.is_local();
+    let wanted = |g: &Game, m: &store::Message| m.needs_originality(by_claude) && tries.get(&(g.id.clone(), m.uid)).copied().unwrap_or(0) < 3;
+    let batch = backend.batch_size();
+    let mut games: Vec<Game> = {
+        let s = shared.lock().unwrap();
+        s.current.iter().chain(s.last.iter()).filter(|g| g.messages.iter().any(|m| wanted(g, m))).cloned().collect()
+    };
+    let live: Vec<String> = games.iter().map(|g| g.id.clone()).collect();
+    if games.is_empty() && archive {
+        let skip: Vec<String> = {
+            let s = shared.lock().unwrap();
+            s.current.iter().chain(s.last.iter()).map(|g| g.id.clone()).collect()
+        };
+        games = store::all_games().into_iter().filter(|g| !skip.contains(&g.id) && g.messages.iter().any(|m| wanted(g, m))).collect();
+    }
+    let Some(game_type) = games.first().map(|g| g.game.clone()) else { return false };
+    let mut job: Vec<(String, u64)> = Vec::new();
+    let mut insults: Vec<claude::Insult> = Vec::new();
+    for g in games.iter().filter(|g| g.game == game_type) {
+        for m in g.messages.iter().filter(|m| wanted(g, m)) {
+            if job.len() < batch {
+                job.push((g.id.clone(), m.uid));
+                insults.push(claude::Insult { text: m.text.clone(), translation: m.translation.clone() });
+            }
+        }
+    }
+    let adapter = adapters::create(&game_type).or_else(|| adapters::create("lol"));
+    let info = adapter.as_deref().map(|a| claude::GameInfo { name: a.name(), hints: "" }).unwrap_or(claude::GameInfo { name: "an online game", hints: "" });
+    let scores = match backend.rate_originality(&info, &insults) {
+        Ok(s) => s,
+        Err(e) => {
+            log(&format!("Originality rating failed ({}): {e}", backend.label()));
+            return false;
+        }
+    };
+    let apply = |game: &mut Game, tries: &mut HashMap<(String, u64), u32>| {
+        let mut changed = false;
+        for ((gid, uid), score) in job.iter().zip(scores.iter()) {
+            if *gid != game.id {
+                continue;
+            }
+            // Still an insult? The player may have corrected it in the meantime.
+            let Some(m) = game.messages.iter_mut().find(|m| m.uid == *uid && m.needs_originality(by_claude)) else { continue };
+            match score {
+                Some(o) => {
+                    m.originality = Some(*o);
+                    m.originality_local = !by_claude;
+                    changed = true;
+                }
+                None => *tries.entry((gid.clone(), *uid)).or_insert(0) += 1,
+            }
+        }
+        if changed {
+            game.save();
+        }
+    };
+    let rated = scores.iter().filter(|s| s.is_some()).count();
+    {
+        let mut s = shared.lock().unwrap();
+        let s = &mut *s;
+        for game in s.current.iter_mut().chain(s.last.iter_mut()) {
+            apply(game, tries);
+        }
+    }
+    for id in job.iter().map(|(g, _)| g).collect::<std::collections::BTreeSet<_>>() {
+        if !live.contains(id) {
+            if let Some(mut game) = store::load(id) {
+                apply(&mut game, tries);
+            }
+        }
+    }
+    log(&format!("Originality rated: {rated} of {} insults ({})", job.len(), backend.label()));
+    true
+}
+
 pub fn rating_loop(cfg: Config, shared: Shared) {
     let mut choice: Option<crate::rater::Choice> = None;
     let mut rater = crate::rater::Rater { primary: Err(String::new()), fallback: None };
@@ -499,6 +585,8 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
     let mut pause_until = Instant::now();
     let mut primary_down_until = Instant::now();
     let mut last_archive_check = Instant::now() - Duration::from_secs(3600);
+    let mut next_archive_originality = Instant::now();
+    let mut originality_tries: HashMap<(String, u64), u32> = HashMap::new();
     loop {
         std::thread::sleep(Duration::from_secs(2));
         let current = crate::rater::Choice::from_config(&crate::config::read());
@@ -513,6 +601,8 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
             log(&text);
             shared.lock().unwrap().rating_status = if rater.primary.is_ok() || rater.fallback.is_some() { "Rating ready".into() } else { text };
             choice = Some(current);
+            // Another backend may manage the insults the last one gave no score for.
+            originality_tries.clear();
             primary_down_until = Instant::now();
             pause_until = Instant::now();
         }
@@ -567,6 +657,15 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
             }
         }
         if job.is_empty() {
+            // 3. Nothing to rate: insults still without originality (older games, or rated by the local model).
+            //    Not during a game: a catch-up call would hold up the rating of new messages.
+            if !shared.lock().unwrap().in_game {
+                let archive = Instant::now() >= next_archive_originality;
+                let found = catch_up_originality(&shared, backend, &mut originality_tries, archive);
+                if archive && !found {
+                    next_archive_originality = Instant::now() + Duration::from_secs(120);
+                }
+            }
             continue;
         }
 
@@ -593,6 +692,7 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
             }
         };
 
+        let local = backend.is_local();
         let apply = |game: &mut Game, attempts: &mut HashMap<(String, u64), u32>| {
             let mut changed = false;
             for ((gid, uid, _), verdict) in job.iter().zip(verdicts.iter()) {
@@ -606,6 +706,8 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
                         m.toxic = v.toxic;
                         m.translation = v.translation.clone();
                         m.lang = v.lang.clone();
+                        m.originality = v.originality;
+                        m.originality_local = v.originality.is_some() && local;
                         changed = true;
                     }
                     None => {

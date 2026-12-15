@@ -55,7 +55,7 @@ ToxiCount can also rate with a local model through [Ollama](https://ollama.com) 
 winget install Ollama.Ollama
 ollama pull nicoflbr/toxicount-qwen4b
 ```
-It needs about 5 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 95 right where Claude Sonnet got 100, with no false "toxic" alarms, at about 0.3 seconds per message. It does not translate foreign insults. The untuned `qwen3.5:9b` also works (93 of 105, a few false alarms).
+It needs about 5 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 95 right where Claude Sonnet got 100, with no false "toxic" alarms, at about 0.3 seconds per message. It does not translate foreign insults, and its originality scores are rough (see below). The untuned `qwen3.5:9b` also works (93 of 105, a few false alarms).
 
 ### Choosing, and the local fallback
 Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (no token, expired token, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.
@@ -69,7 +69,7 @@ Start ToxiCount from the Start menu or the desktop icon, or let it start with Le
 - new badges, and the rating state (*Rating ready*, messages still pending, or a warning when rating is paused),
 - outside of games the buttons **Statistics**, **Images** and **Quit**.
 
-**Statistics page** (`http://127.0.0.1:8770/`, button *Statistics*, also in the Start menu): totals, trend per game, wins vs losses, top 10 insults, badges, the rating choice, the world leaderboard and every game with all its rated messages.
+**Statistics page** (`http://127.0.0.1:8770/`, button *Statistics*, also in the Start menu): totals, trend per game, wins vs losses, top 10 insults (most frequent and most original), badges, the rating choice, the world leaderboard and every game with all its rated messages.
 - **Wrong rating?** In the game details, hover a message and pick the right category (+, =, &minus;, tox). Counts and badges follow the correction; the model's rating stays visible. Every correction is also written to `Documents\ToxiCount\corrections.jsonl` (message, context, model and your rating), a local test and training set that is never uploaded.
 - **Reset statistics** moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
 
@@ -81,6 +81,8 @@ Data and settings: `Documents\ToxiCount` (`config.json`, `games\*.json`, `images
 Switch it on in the setup, or run once: `toxicount.exe --install-autostart`. This adds a watcher to Windows autostart (the zip version first copies the program to `Documents\ToxiCount\app`). The watcher starts ToxiCount as soon as the League client is running; ToxiCount quits again 3 minutes after the client is closed. Turn it off in the setup or with `--remove-autostart`; uninstalling removes it too. With the zip version, run `--install-autostart` again after an update to refresh the copy (quit the watcher first).
 
 ## Images
+**Most original insults:** the rating also scores every insult for originality from 1 (standard like "noob" or "kys") to 10 (creative or witty: wordplay, vivid images, a fitting comparison). Only creativity counts, not how harsh it is. The statistics page shows the top 10 over all games and per game in the game details, the story cards the top 3. Insults from before this feature are scored once in the background. Scores from the local model are marked with `*` and scored again by Claude when it is available.
+
 After every game ToxiCount saves a game card and an overall card as PNG in Instagram story format (1080 x 1920) to `Documents\ToxiCount\images`. The **Images** button in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Requires Microsoft Edge (renders the card headless).
 
 ## Badges

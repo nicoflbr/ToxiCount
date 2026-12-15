@@ -7,6 +7,7 @@ use std::io::Read as _;
 const PAGE: &str = include_str!("../web/index.html");
 const CARD: &str = include_str!("../web/card.html");
 const BADGES_JS: &str = include_str!("../web/badges.js");
+const INSULTS_JS: &str = include_str!("../web/insults.js");
 
 pub fn start(port: u16, shared: Shared) {
     let server = match tiny_http::Server::http(("127.0.0.1", port)) {
@@ -185,6 +186,7 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
     let (body, kind, status) = match path {
         "/" => (PAGE.to_string(), "text/html; charset=utf-8", 200),
         "/badges.js" => (BADGES_JS.to_string(), "text/javascript; charset=utf-8", 200),
+        "/insults.js" => (INSULTS_JS.to_string(), "text/javascript; charset=utf-8", 200),
         "/api/data" => (data(shared, None, None), "application/json; charset=utf-8", 200),
         // Embed the data directly, so Edge does not have to wait for requests for the screenshot.
         "/card" => {

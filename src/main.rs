@@ -199,6 +199,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 "gg wp, well played", "well that went really good", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn",
                 "?", "nice gank!", "go [censored] yourself", "wow great job jungle, 0 ganks", "are you smurfing",
                 "smurf kid ruining games", "du bist so ein spast", "putain de merde t'es nul",
+                "your map awareness is a loading screen", "noob",
             ];
             let inputs: Vec<claude::Input> =
                 samples.iter().map(|t| claude::Input { source: "ingame".into(), text: t.to_string(), ..Default::default() }).collect();
