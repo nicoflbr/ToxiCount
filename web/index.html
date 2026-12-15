@@ -296,6 +296,7 @@ const ratingName = (r, t) => t ? "toxic" : (r || "pending");
 function message(m, g) {
   const cls = m.own ? "" : m.toxic ? "toxic" : (m.rating || "");
   let state = m.own ? "you, not counted" : (m.rating || "pending") + (m.toxic ? " · toxic" : "");
+  if (m.toxic && m.originality === 0) state += ` · no insult (not in originality list)`;
   if (m.toxic && m.originality) state += ` · originality ${m.originality}/10${m.originality_local ? " (local)" : ""}`;
   if (m.corrected) state += ` · <span class="corrected">corrected (model: ${ratingName(m.corrected.rating, m.corrected.toxic)})</span>`;
   let fix = "";

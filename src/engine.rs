@@ -525,7 +525,11 @@ fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries:
         for m in g.messages.iter().filter(|m| wanted(g, m)) {
             if job.len() < batch {
                 job.push((g.id.clone(), m.uid));
-                insults.push(claude::Insult { text: m.text.clone(), translation: m.translation.clone() });
+                insults.push(claude::Insult {
+                    text: m.text.clone(),
+                    translation: m.translation.clone(),
+                    ally_all_chat: m.channel == "all" && m.team == "ally",
+                });
             }
         }
     }

@@ -25,7 +25,7 @@ fn schema() -> serde_json::Value {
                 "t": { "type": "boolean" },
                 "l": { "type": "string" },
                 "e": { "type": "string" },
-                "o": { "type": "integer", "minimum": 1, "maximum": 10 }
+                "o": { "type": "integer", "minimum": 0, "maximum": 10 }
             },
             "required": ["i", "s", "t"]
         }
@@ -40,7 +40,7 @@ fn originality_schema() -> serde_json::Value {
             "type": "object",
             "properties": {
                 "i": { "type": "integer" },
-                "o": { "type": "integer", "minimum": 1, "maximum": 10 }
+                "o": { "type": "integer", "minimum": 0, "maximum": 10 }
             },
             "required": ["i", "o"]
         }

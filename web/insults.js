@@ -26,7 +26,7 @@ function mostFrequentInsults(games, max) {
   return insultGroups(games).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, max);
 }
 
-// Only insults with an originality rating; ties: more often, then more recent.
+// Only insults with an originality rating (0 = toxic but no insult, e.g. sabotage, left out); ties: more often, then more recent.
 function mostOriginalInsults(games, max) {
   return insultGroups(games).filter(e => e.originality)
     .sort((a, b) => b.originality - a.originality || b.count - a.count || b.last - a.last).slice(0, max);

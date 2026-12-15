@@ -47,7 +47,8 @@ pub struct Message {
     /// Language of a toxic message as ISO 639-1 code ("en", "de", "sv").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
-    /// How original an insult is, 1 (standard like "noob") to 10 (creative, witty).
+    /// How original an insult is, 1 (standard like "noob") to 10 (creative, witty). 0: toxic but
+    /// no insult (an ally giving us away in all chat), left out of the originality lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub originality: Option<u8>,
     /// The originality comes from the local model (less reliable); Claude rates it again when it can.

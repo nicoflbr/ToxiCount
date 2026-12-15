@@ -54,7 +54,7 @@ pub struct Verdict {
     pub translation: Option<String>,
     /// Language of a toxic message (ISO 639-1).
     pub lang: Option<String>,
-    /// Originality of an insult, 1 to 10 (see `ORIGINALITY`).
+    /// Originality of an insult, 1 to 10 (see `ORIGINALITY`); 0 = toxic but no insult (sabotage).
     pub originality: Option<u8>,
 }
 
@@ -63,7 +63,8 @@ const ORIGINALITY: &str = "1 to 10. Rate only creativity and wit, not how harsh 
 1-2: standard insults and plain swearing (\"noob\", \"idiot\", \"trash\", \"kys\", \"[censored] you\", \"uninstall\"). \
 3-4: common phrases or a small twist on them. \
 5-7: aimed at the situation, the game or the player's character, a fitting comparison. \
-8-10: really creative or witty: wordplay, vivid images, unexpected and funny.";
+8-10: really creative or witty: wordplay, vivid images, unexpected and funny. \
+0: toxic but not an insult, e.g. an ally giving away our position or plans in all chat (sabotage) or cheering for the enemies.";
 
 /// Finds the CLI: configuration, then PATH, then the copy inside the Claude desktop app.
 pub fn find(configured: &str) -> Option<PathBuf> {
@@ -182,11 +183,11 @@ pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, 
     Ok(out)
 }
 
-/// The originality "o" of an entry, if it is a whole number from 1 to 10.
+/// The originality "o" of an entry, if it is a whole number from 0 to 10.
 fn score(e: &serde_json::Value) -> Option<u8> {
     let o = e.get("o")?;
-    let v = o.as_u64().or_else(|| o.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as u64))?;
-    (1..=10).contains(&v).then_some(v as u8)
+    let v = o.as_i64().or_else(|| o.as_f64().filter(|f| f.fract() == 0.0).map(|f| f as i64))?;
+    (0..=10).contains(&v).then_some(v as u8)
 }
 
 /// An insult to rate for originality only (insults rated before the feature existed, or
@@ -194,6 +195,8 @@ fn score(e: &serde_json::Value) -> Option<u8> {
 #[derive(Clone, Debug, Default)]
 pub struct Insult {
     pub text: String,
+    /// Written by an ally in all chat (the enemies read it): may be sabotage, not an insult.
+    pub ally_all_chat: bool,
     /// English translation, if the insult is in another language.
     pub translation: Option<String>,
 }
@@ -203,15 +206,15 @@ pub fn originality_prompt(game: &GameInfo, insults: &[Insult]) -> String {
     let mut p = format!(
         "Below are insults from the chat of the video game {}, already known to be toxic. The texts may contain \
 gaming slang or text recognition errors; [censored] stands for a swear word hidden by the game's filter.\n\
-For each insult give o: how original it is, {}\n\
+For each entry give o: how original the insult is, {}\n\
 Reply only with a JSON array, one entry per insult, without any other text:\n\
-[{{\"i\":0,\"o\":2}},{{\"i\":1,\"o\":7}}]\n\nInsults:\n",
+[{{\"i\":0,\"o\":2}},{{\"i\":1,\"o\":7}}]\n\nToxic messages:\n",
         game.name.replace(['\n', '\r'], " "),
         ORIGINALITY,
     );
     for (i, m) in insults.iter().enumerate() {
         let text: String = m.text.replace(['\n', '\r'], " ").chars().take(300).collect();
-        p.push_str(&format!("{i} {text}"));
+        p.push_str(&format!("{i} {}{text}", if m.ally_all_chat { "[ally in all chat] " } else { "" }));
         if let Some(t) = &m.translation {
             let t: String = t.replace(['\n', '\r'], " ").chars().take(200).collect();
             p.push_str(&format!(" (English: {t})"));
@@ -377,15 +380,16 @@ mod tests {
     #[test]
     fn originality() {
         // Only for toxic messages, only whole numbers from 1 to 10.
-        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"o\":7},{\"i\":1,\"s\":\"neg\",\"t\":false,\"o\":5},{\"i\":2,\"s\":\"neg\",\"t\":true,\"o\":11},{\"i\":3,\"s\":\"neg\",\"t\":true,\"o\":3.0},{\"i\":4,\"s\":\"neg\",\"t\":true,\"o\":\"8\"}]", 5).unwrap();
+        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"o\":7},{\"i\":1,\"s\":\"neg\",\"t\":false,\"o\":5},{\"i\":2,\"s\":\"neg\",\"t\":true,\"o\":0},{\"i\":3,\"s\":\"neg\",\"t\":true,\"o\":3.0},{\"i\":4,\"s\":\"neg\",\"t\":true,\"o\":\"8\"}]", 5).unwrap();
         let o: Vec<Option<u8>> = r.iter().map(|v| v.as_ref().unwrap().originality).collect();
-        assert_eq!(o, [Some(7), None, None, Some(3), None]);
-        assert_eq!(parse_originality("ok: [{\"i\":1,\"o\":9},{\"i\":0,\"o\":0},{\"i\":5,\"o\":4}]", 2).unwrap(), [None, Some(9)]);
+        assert_eq!(o, [Some(7), None, Some(0), Some(3), None]);
+        assert_eq!(parse_originality("[{\"i\":0,\"o\":11}]", 1).unwrap(), [None]);
+        assert_eq!(parse_originality("ok: [{\"i\":1,\"o\":9},{\"i\":0,\"o\":-1},{\"i\":5,\"o\":4}]", 2).unwrap(), [None, Some(9)]);
         let p = originality_prompt(
             &GameInfo { name: "League of Legends", hints: "" },
-            &[Insult { text: "noob".into(), translation: None }, Insult { text: "du idiot".into(), translation: Some("you idiot".into()) }],
+            &[Insult { text: "noob".into(), ..Default::default() }, Insult { text: "du idiot".into(), translation: Some("you idiot".into()), ally_all_chat: true }],
         );
-        assert!(p.ends_with("0 noob\n1 du idiot (English: you idiot)\n"));
+        assert!(p.ends_with("0 noob\n1 [ally in all chat] du idiot (English: you idiot)\n"));
         assert!(prompt(&GameInfo { name: "x", hints: "" }, &[], &[]).contains("- o: only if t = true: how original the insult is, 1 to 10."));
     }
 
