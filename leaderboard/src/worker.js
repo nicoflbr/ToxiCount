@@ -1,13 +1,16 @@
 // ToxiCount world leaderboard: Cloudflare Worker with a D1 database (binding DB).
 //
-// Stores only numbers per game (positive, negative, toxic, result), never chat texts or
-// names of other players. Players join with a display name and a random id that stays on
-// their PC; the id is never shown. "Leave" deletes everything of the player.
+// Stores numbers per game (positive, negative, toxic, result) and, with a separate consent,
+// the most original insults a player collected. Never names of other players. Players join
+// with a display name and a random id that stays on their PC; the id is never shown.
+// "Leave" deletes everything of the player.
 //
-// POST /api/join   {id, name}              join or rename
-// POST /api/games  {id, games: [...]}      upload or update finished games (max 50)
-// POST /api/leave  {id}                    delete the player and all their games
-// GET  /api/leaderboard                    public boards (JSON)
+// POST /api/join     {id, name}              join or rename
+// POST /api/games    {id, games: [...]}      upload or update finished games (max 50)
+// POST /api/insults  {id, insults: [...]}    share most original insults (max 3 new per day)
+// POST /api/insults/clear {id}               stop sharing: delete the player's insults
+// POST /api/leave    {id}                    delete the player, their games and insults
+// GET  /api/leaderboard                      public boards (JSON)
 
 const MIN_GAMES_FOR_SHARE = 20;
 // Counts above these are cut down (not rejected, so a real outlier game does not block uploads).
@@ -19,6 +22,18 @@ const MIN_GAP_MS = 5 * 60000;            // two games of one player start at lea
 const MAX_POSTS_PER_DAY = 300;           // per address
 const MAX_POSTS_PER_ID = 200;            // per player and day
 const TOP = 10;
+const TOP_INSULTS = 5;
+const MAX_INSULTS_PER_DAY = 3;           // new insults per player and day (UTC)
+
+// Insults are insults, so swearing is fine; hate against groups and links are not. Claude
+// checks every text on the player's PC first, this list is the last line on the server.
+const BLOCKED_INSULTS = [
+  "nigger", "nigga", "neger", "faggot", "fagot", "retard", "tranny", "kike", "chink", "gook", "spic", "paki",
+  "schwuchtel", "kanake", "kanacke", "zigeuner", "judensau", "spast", "mongo", "missgeburt",
+  "maricon", "sudaca", "pédé", "negro", "bougnoule",
+  "hitler", "nazi", "holocaust", "gaskammer", "gas chamber", "jew", "jude", "juden", "mossad", "israel", "palestin", "allah", "muslim", "islam",
+  "killyourself", "kill yourself", "kys", "hang yourself", "neck yourself", "suicide",
+];
 
 // Display names may not contain these (after lowercasing, removing separators and undoing
 // common letter swaps like 0 for o). Also reserved names that could pass as official.
@@ -35,6 +50,51 @@ export function blockedName(name) {
   const plain = [...name.toLowerCase()].map(c => LEET[c] || c).join("").replace(/[\s_.\-]+/g, "");
   const squeezed = plain.replace(/(.)\1+/g, "$1"); // "fuuuck" -> "fuck"
   return BLOCKED_NAMES.some(w => plain.includes(w) || squeezed.includes(w));
+}
+
+// Normalized like the client groups insults: case, spaces and trailing punctuation do not matter.
+export const insultKey = text => text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
+
+/// The cleaned insult, or the reason it is refused.
+export function checkInsult(i) {
+  if (!i || typeof i !== "object" || typeof i.text !== "string") return { error: "text missing" };
+  const text = i.text.trim().replace(/\s+/g, " ");
+  if ([...text].length < 3 || [...text].length > 120) return { error: "text: 3 to 120 characters" };
+  if (!Number.isInteger(i.originality) || i.originality < 1 || i.originality > 10) return { error: "originality: 1 to 10" };
+  let translation = null;
+  if (i.translation != null) {
+    if (typeof i.translation !== "string") return { error: "bad translation" };
+    translation = i.translation.trim().replace(/\s+/g, " ").slice(0, 160) || null;
+  }
+  const all = `${text} ${translation || ""}`;
+  if (/https?:|www\.|\.(com|net|org|de|gg|io|tv|ru)\b|@|discord/i.test(all)) return { error: "no links or contacts" };
+  if (/\d{5,}/.test(all)) return { error: "no long numbers" };
+  const plain = [...all.toLowerCase()].map(c => LEET[c] || c).join("");
+  const squeeze = t => t.replace(/[\s_.\-]+/g, "").replace(/(.)\1+/g, "$1"); // "k i l l  u r" -> "kilur"
+  const squeezed = squeeze(plain);
+  const words = plain.replace(/[^\p{L}\p{N}]+/gu, " ");
+  // Short words only as whole words (with plural s), so "kys" does not hit "skyscraper"; long ones anywhere.
+  const blocked = BLOCKED_INSULTS.some(w => w.length <= 4
+    ? new RegExp(`(^| )${w}s?( |$)`).test(words)
+    : words.includes(w) || squeezed.includes(squeeze(w)));
+  if (blocked) return { error: "not shown publicly" };
+  return { text, translation, originality: i.originality, key: insultKey(text) };
+}
+
+/// Top insults over all players: the average originality, the first collector's name.
+export function topInsults(rows, names) {
+  const groups = new Map();
+  for (const r of rows) {
+    if (!names.has(r.player_id)) continue;
+    const g = groups.get(r.text_key) || { text: r.text, translation: r.translation, sum: 0, players: 0, first: Infinity, by: "" };
+    g.sum += r.originality; g.players++;
+    if (r.created_ms < g.first) { g.first = r.created_ms; g.by = names.get(r.player_id); g.text = r.text; g.translation = r.translation || g.translation; }
+    groups.set(r.text_key, g);
+  }
+  return [...groups.values()]
+    .map(g => ({ text: g.text, translation: g.translation || null, originality: Math.round(10 * g.sum / g.players) / 10, players: g.players, collected_by: g.by, first_ms: g.first }))
+    .sort((a, b) => b.originality - a.originality || b.players - a.players || a.first_ms - b.first_ms)
+    .slice(0, TOP_INSULTS);
 }
 
 const json = (body, status = 200, extra = {}) =>
@@ -127,6 +187,7 @@ async function leaderboard(env) {
     per.set(r.player_id, p);
   }
   const best = streaks(rows);
+  const insultRows = (await env.DB.prepare("SELECT player_id, text_key, text, translation, originality, created_ms FROM insults").all()).results;
   const board = (id, title, unit, value, filter = () => true) => ({
     id, title, unit,
     rows: [...per.entries()]
@@ -148,6 +209,7 @@ async function leaderboard(env) {
       board("clean_streak", "Longest streak of clean games", "games", pid => best.get(pid) || 0),
       board("week_positive", "This week: most positive messages", "positive", (_, p) => p.weekPositive),
     ],
+    insults: topInsults(insultRows, names),
   };
 }
 
@@ -184,6 +246,7 @@ async function handle(request, env) {
   if (url.pathname === "/api/leave") {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM games WHERE player_id = ?1").bind(body.id),
+      env.DB.prepare("DELETE FROM insults WHERE player_id = ?1").bind(body.id),
       env.DB.prepare("DELETE FROM players WHERE id = ?1").bind(body.id),
     ]);
     return json({ ok: true });
@@ -223,6 +286,36 @@ async function handle(request, env) {
       ).bind(body.id, g.key, g.game, g.start_ms, g.positive, g.negative, g.toxic, g.result, g.clean ? 1 : 0)));
     }
     return json({ ok: true, stored: keep.length, skipped });
+  }
+
+  if (url.pathname === "/api/insults/clear") {
+    await env.DB.prepare("DELETE FROM insults WHERE player_id = ?1").bind(body.id).run();
+    return json({ ok: true });
+  }
+
+  if (url.pathname === "/api/insults") {
+    const player = await env.DB.prepare("SELECT id FROM players WHERE id = ?1").bind(body.id).first();
+    if (!player) return fail("join first", 403);
+    const list = Array.isArray(body.insults) ? body.insults : [];
+    if (!list.length || list.length > MAX_INSULTS_PER_DAY) return fail(`send 1 to ${MAX_INSULTS_PER_DAY} insults`);
+    const today = Date.parse(utcDay(now));
+    const sent = (await env.DB.prepare("SELECT COUNT(*) AS n FROM insults WHERE player_id = ?1 AND created_ms >= ?2").bind(body.id, today).first()).n;
+    const results = [];
+    let room = MAX_INSULTS_PER_DAY - sent;
+    const stmts = [];
+    for (const i of list) {
+      const c = checkInsult(i);
+      if (c.error) { results.push({ ok: false, reason: c.error }); continue; }
+      if (room <= 0) { results.push({ ok: false, reason: "too many today" }); continue; }
+      room--;
+      results.push({ ok: true });
+      stmts.push(env.DB.prepare(
+        `INSERT INTO insults (player_id, text_key, text, translation, originality, created_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT(player_id, text_key) DO UPDATE SET originality = ?5, translation = ?4`
+      ).bind(body.id, c.key, c.text, c.translation, c.originality, now));
+    }
+    if (stmts.length) await env.DB.batch(stmts);
+    return json({ ok: true, results });
   }
   return fail("not found", 404);
 }

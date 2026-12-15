@@ -367,6 +367,7 @@ document.addEventListener("click", e => {
   }
   if (e.target.id === "world-join") { e.preventDefault(); worldAction("join"); }
   if (e.target.id === "world-leave") { e.preventDefault(); worldAction("leave"); }
+  if (e.target.id === "world-insults-on" || e.target.id === "world-insults-off") { e.preventDefault(); worldAction("insults", e.target.id.endsWith("on")); }
   const f = e.target.closest("button[data-fix]");
   if (f) correct(f);
 });
@@ -413,7 +414,7 @@ async function saveRating(choice) {
   document.getElementById("rating-msg").textContent = "Saved, active in a few seconds";
 }
 
-// World leaderboard: opt-in, only numbers per game are shared (see README).
+// World leaderboard: opt-in, numbers per game; insult texts only with a second consent (see README).
 let world = null;
 async function loadWorld() {
   try { world = await (await fetch("/api/world")).json(); } catch (e) { world = null; }
@@ -430,18 +431,31 @@ function drawWorld() {
   if (world.joined) {
     const state = notSetUp ? " The leaderboard server is not available yet; your games are shared once it is."
       : !world.registered ? ` Not registered yet${world.server_error ? ": " + esc(world.server_error) : ""}.` : "";
-    html += `<div class="card" style="margin-bottom:12px">You take part as <b>${esc(world.name)}</b>. Finished games are shared as numbers only.${state}
-      <a class="button danger" href="#" id="world-leave">Leave and delete my data</a></div>`;
+    const sharing = world.share_insults
+      ? `Your most original insults are shared too (${world.shared_insults} so far). <a class="button" href="#" id="world-insults-off">Stop and delete them online</a>`
+      : `<a class="button" href="#" id="world-insults-on">Share my most original insults</a>`;
+    html += `<div class="card" style="margin-bottom:12px">You take part as <b>${esc(world.name)}</b>. Finished games are shared as numbers.${state}
+      <a class="button danger" href="#" id="world-leave">Leave and delete my data</a>
+      <p style="margin:10px 0 0">${sharing}</p>
+      <p class="muted" style="font-size:12px;margin:4px 0 0">Insult sharing: up to 3 a day of your best insults (originality 5 or more, rated by Claude), text and English translation only, never who wrote it.
+      Claude checks each one first and keeps back hate against groups, names, personal data, links and "kill yourself"; the server has a block list on top.</p></div>`;
   } else {
     html += `<div class="card" style="margin-bottom:12px"><b>Join the world leaderboard?</b>
       <p class="muted">From now on, ToxiCount uploads per finished game only: positive, negative and toxic counts, win or loss, and the game start time, under a name you choose.
-      Never chat texts, never names of other players, no Riot ID. You can leave at any time, which deletes all your data online.</p>
+      No chat texts (unless you later also choose to share your most original insults), never names of other players, no Riot ID. You can leave at any time, which deletes all your data online.</p>
       <input class="name" id="world-name" maxlength="20" placeholder="Display name (3 to 20 characters)"> <a class="button" href="#" id="world-join">I agree, join</a>
       <span id="world-msg" class="neg"></span></div>`;
   }
   if (notSetUp) html += '<div class="card empty">The world leaderboard server is not available yet.</div>';
   const b = world.board;
   if (b) {
+    const insults = b.insults || [];
+    html += `<div class="card" style="margin-bottom:12px"><b>Most original insults in the world</b>` + (insults.length
+      ? `<table class="top">${insults.map((x, i) => `<tr class="${world.joined && x.collected_by === world.name ? "me" : ""}"><td class="muted">${i + 1}</td>
+          <td class="tox">${esc(x.text)}${x.translation ? ` <span class="muted">(EN: ${esc(x.translation)})</span>` : ""}</td>
+          <td title="Originality">${Number.isInteger(x.originality) ? x.originality : x.originality.toFixed(1)}/10</td>
+          <td class="muted">collected by ${esc(x.collected_by)}${x.players > 1 ? ` +${x.players - 1}` : ""}</td></tr>`).join("")}</table>`
+      : `<div class="empty">No insults shared yet</div>`) + `</div>`;
     html += `<div class="world">` + b.boards.map(x => `<div class="card"><b>${esc(x.title)}</b>` + (x.rows.length
       ? `<table>${x.rows.map((r, i) => `<tr class="${world.joined && r.name === world.name ? "me" : ""}"><td class="muted">${i + 1}</td><td>${esc(r.name)}</td><td style="text-align:right">${r.value} ${esc(x.unit)}</td></tr>`).join("")}</table>`
       : `<div class="empty">No entries yet</div>`) + `</div>`).join("") + `</div>
@@ -452,9 +466,11 @@ function drawWorld() {
   el.innerHTML = html;
 }
 
-async function worldAction(kind) {
-  const body = kind === "join" ? JSON.stringify({ name: document.getElementById("world-name").value }) : "{}";
+async function worldAction(kind, on) {
+  const body = kind === "join" ? JSON.stringify({ name: document.getElementById("world-name").value })
+    : kind === "insults" ? JSON.stringify({ on }) : "{}";
   if (kind === "leave" && !confirm("Leave the world leaderboard and delete all your data online?")) return;
+  if (kind === "insults" && on && !confirm("Share the texts of your most original insults on the public world leaderboard? Only the text, its translation and score, with your display name as collector. You can stop at any time, which deletes them online.")) return;
   const r = await fetch("/api/world/" + kind, { method: "POST", headers: { "X-ToxiCount": "world" }, body });
   if (!r.ok) {
     const t = await r.text();

@@ -1,4 +1,5 @@
--- ToxiCount world leaderboard (Cloudflare D1). Only numbers, never chat texts or other players.
+-- ToxiCount world leaderboard (Cloudflare D1). Numbers per game; chat texts only in `insults`,
+-- with a separate consent, never names of other players.
 CREATE TABLE IF NOT EXISTS players (
   id         TEXT PRIMARY KEY,   -- random id kept secret on the player's PC, works as the key
   name       TEXT NOT NULL,      -- display name chosen by the player
@@ -18,6 +19,19 @@ CREATE TABLE IF NOT EXISTS games (
   PRIMARY KEY (player_id, game_key)
 );
 CREATE INDEX IF NOT EXISTS games_start ON games(start_ms);
+
+-- Most original insults a player collected (separate consent "share my top insults").
+-- The text is checked on the player's PC by Claude (no hate speech, names, links) and here
+-- against a block list. Deleted with the player.
+CREATE TABLE IF NOT EXISTS insults (
+  player_id   TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  text_key    TEXT NOT NULL,     -- normalized text, to group the same insult from several players
+  text        TEXT NOT NULL,
+  translation TEXT,              -- English, if the insult is in another language
+  originality INTEGER NOT NULL,  -- 1 to 10, rated by Claude
+  created_ms  INTEGER NOT NULL,
+  PRIMARY KEY (player_id, text_key)
+);
 
 -- Rate limit: requests per hashed address and day.
 CREATE TABLE IF NOT EXISTS limits (

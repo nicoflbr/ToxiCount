@@ -145,15 +145,25 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             Ok(b) => (b, None),
             Err(e) => (serde_json::Value::Null, Some(e)),
         };
-        let body = serde_json::json!({ "joined": st.enabled, "registered": st.registered, "name": st.name, "server_error": st.last_error, "board": board, "error": error });
+        let shared_insults = st.insults_done.values().filter(|v| *v == "sent").count();
+        let body = serde_json::json!({ "joined": st.enabled, "registered": st.registered, "name": st.name, "server_error": st.last_error, "board": board, "error": error,
+            "share_insults": st.share_insults, "shared_insults": shared_insults });
         let _ = request.respond(tiny_http::Response::from_string(body.to_string()).with_header(header("Content-Type", "application/json; charset=utf-8")));
         return;
     }
-    if path == "/api/world/join" || path == "/api/world/leave" {
+    if path == "/api/world/join" || path == "/api/world/leave" || path == "/api/world/insults" {
         let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "world");
         let mut request = request;
         let (body, status) = if *request.method() != tiny_http::Method::Post || !own {
             ("forbidden".to_string(), 403)
+        } else if path.ends_with("insults") {
+            let mut text = String::new();
+            let _ = std::io::Read::take(request.as_reader(), 256).read_to_string(&mut text);
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            match crate::leaderboard::set_share_insults(v["on"].as_bool().unwrap_or(false)) {
+                Ok(()) => ("ok".to_string(), 200),
+                Err(e) => (e, 502),
+            }
         } else if path.ends_with("leave") {
             match crate::leaderboard::leave() {
                 Ok(()) => ("left".to_string(), 200),

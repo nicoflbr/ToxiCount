@@ -224,6 +224,42 @@ Reply only with a JSON array, one entry per insult, without any other text:\n\
     p
 }
 
+/// Prompt that checks whether insults may be shown on the public world leaderboard.
+pub fn share_check_prompt(game: &GameInfo, insults: &[Insult]) -> String {
+    let mut p = format!(
+        "These insults were collected in the chat of the video game {}. They may be shown on a public leaderboard \
+of the most original insults. Swearing and rude insults are fine there. For each entry answer ok = false if it contains any of: \
+hate or slurs against a group (race, ethnicity, nationality, religion, gender, sexuality, disability), \
+telling someone to kill or harm themselves, threats of real violence, sexual content about minors, \
+a real person's name or a player name or Riot ID (names of game characters are fine), personal data, links, contacts or advertising. \
+Otherwise ok = true. When unsure, ok = false.\n\
+Reply only with a JSON array, one entry per insult, without any other text:\n\
+[{{\"i\":0,\"ok\":true}},{{\"i\":1,\"ok\":false}}]\n\nInsults:\n",
+        game.name.replace(['\n', '\r'], " "),
+    );
+    for (i, m) in insults.iter().enumerate() {
+        let text: String = m.text.replace(['\n', '\r'], " ").chars().take(300).collect();
+        p.push_str(&format!("{i} {text}"));
+        if let Some(t) = &m.translation {
+            let t: String = t.replace(['\n', '\r'], " ").chars().take(200).collect();
+            p.push_str(&format!(" (English: {t})"));
+        }
+        p.push('\n');
+    }
+    p
+}
+
+/// Parses the answer to `share_check_prompt`. Anything unclear counts as not shareable.
+pub fn parse_share_check(text: &str, count: usize) -> Result<Vec<bool>, String> {
+    let mut out = vec![false; count];
+    for e in last_list(text)?.as_array().ok_or("not a list")? {
+        if let Some(i) = e.get("i").and_then(|x| x.as_u64()).map(|x| x as usize).filter(|i| *i < count) {
+            out[i] = e.get("ok").and_then(|x| x.as_bool()).unwrap_or(false);
+        }
+    }
+    Ok(out)
+}
+
 /// Parses the answer to `originality_prompt`. Missing entries stay `None`.
 pub fn parse_originality(text: &str, count: usize) -> Result<Vec<Option<u8>>, String> {
     let mut out = vec![None; count];
@@ -391,6 +427,13 @@ mod tests {
         );
         assert!(p.ends_with("0 noob\n1 [ally in all chat] du idiot (English: you idiot)\n"));
         assert!(prompt(&GameInfo { name: "x", hints: "" }, &[], &[]).contains("- o: only if t = true: how original the insult is, 1 to 10."));
+    }
+
+    #[test]
+    fn share_check() {
+        assert_eq!(parse_share_check("[{\"i\":0,\"ok\":true},{\"i\":2,\"ok\":\"yes\"}]", 3).unwrap(), [true, false, false]);
+        let p = share_check_prompt(&GameInfo { name: "League of Legends", hints: "" }, &[Insult { text: "noob".into(), ..Default::default() }]);
+        assert!(p.contains("public leaderboard") && p.ends_with("Insults:\n0 noob\n"));
     }
 
     #[test]

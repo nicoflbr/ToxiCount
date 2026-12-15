@@ -1,7 +1,7 @@
 // Tests for the plausibility rules: node --test leaderboard/src
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockedName, checkGame, skipReason, clampGame, cleanName } from "./worker.js";
+import { blockedName, checkGame, skipReason, clampGame, cleanName, checkInsult, topInsults, insultKey } from "./worker.js";
 
 const now = Date.UTC(2026, 11, 14, 12, 0, 0);
 const keyOf = ms => new Date(ms).toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-");
@@ -41,4 +41,27 @@ test("counts are cut down, not rejected", () => {
   assert.deepEqual([g.positive, g.negative, g.toxic, g.clean], [100, 20, 20, false]);
   const c = clampGame(game(now, { toxic: 0, clean: true }));
   assert.equal(c.clean, true);
+});
+
+test("insults: swearing is fine, hate, links and harm are not", () => {
+  const ok = text => !checkInsult({ text, originality: 5 }).error;
+  for (const t of ["even ur bs is bronze", "your map awareness is a loading screen", "go fuck yourself", "du hurensohn", "Pakistan main?"]) assert.equal(ok(t), true, t);
+  for (const t of ["kys", "Kill your self noob", "go back to israel", "n1gg3r", "add me on discord", "visit www.x.com", "call 0151234567", "nazis everywhere", "hi"]) assert.equal(ok(t), false, t);
+  assert.equal(checkInsult({ text: "x".repeat(121), originality: 5 }).error, "text: 3 to 120 characters");
+  assert.equal(checkInsult({ text: "noob team", originality: 11 }).error, "originality: 1 to 10");
+  assert.equal(checkInsult({ text: "du idiot", translation: "visit discord", originality: 2 }).error, "no links or contacts");
+  assert.deepEqual(checkInsult({ text: "  Noob   team!! ", originality: 3 }), { text: "Noob team!!", translation: null, originality: 3, key: "noob team" });
+  assert.equal(insultKey("Bronzie. "), "bronzie");
+});
+
+test("top insults: average, first collector, only players still there", () => {
+  const names = new Map([["a", "Alice"], ["b", "Bob"]]);
+  const rows = [
+    { player_id: "b", text_key: "x", text: "X!", translation: null, originality: 8, created_ms: 2 },
+    { player_id: "a", text_key: "x", text: "x", translation: null, originality: 6, created_ms: 1 },
+    { player_id: "a", text_key: "y", text: "y", translation: "why", originality: 9, created_ms: 3 },
+    { player_id: "gone", text_key: "z", text: "z", translation: null, originality: 10, created_ms: 0 },
+  ];
+  const top = topInsults(rows, names);
+  assert.deepEqual(top.map(t => [t.text, t.originality, t.players, t.collected_by]), [["y", 9, 1, "Alice"], ["x", 7, 2, "Alice"]]);
 });

@@ -1,7 +1,9 @@
-//! World leaderboard (opt-in). Uploads only numbers per finished game (positive, negative,
-//! toxic, result, clean) to the Cloudflare Worker in `leaderboard/`, never chat texts or
-//! names of other players. The player picks a display name; a random id stays on this PC
-//! in `leaderboard.json` and is the key for their data. "Leave" deletes everything online.
+//! World leaderboard (opt-in). Uploads numbers per finished game (positive, negative,
+//! toxic, result, clean) to the Cloudflare Worker in `leaderboard/`. With a second consent
+//! ("share my most original insults") also the texts of the player's most original insults,
+//! each checked by Claude first; never names of other players. The player picks a display
+//! name; a random id stays on this PC in `leaderboard.json` and is the key for their data.
+//! "Leave" deletes everything online, turning insult sharing off deletes the insults.
 
 use crate::config::log;
 use crate::engine::Shared;
@@ -27,6 +29,156 @@ pub struct Settings {
     pub last_error: String,
     /// Uploaded games and what was sent, to send changes (e.g. corrections) again.
     pub uploaded: BTreeMap<String, String>,
+    /// Second consent: share the texts of the most original insults.
+    pub share_insults: bool,
+    /// Insults already handled (normalized text): "sent" or why they were not shared.
+    pub insults_done: BTreeMap<String, String>,
+    /// UTC day and number of insults sent that day (the server takes 3 a day).
+    pub insults_day: String,
+    pub insults_today: u32,
+}
+
+/// Insults with at least this originality are offered to the world list.
+pub const MIN_SHARE_ORIGINALITY: u8 = 5;
+const INSULTS_PER_DAY: u32 = 3;
+
+/// An insult the player could share, best first.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Candidate {
+    pub key: String,
+    pub text: String,
+    pub translation: Option<String>,
+    pub originality: u8,
+}
+
+/// Normalized like the statistics page and the server: case, spaces, trailing punctuation.
+pub fn insult_key(text: &str) -> String {
+    let t = text.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    t.trim_end_matches(|c: char| c.is_whitespace() || ".!?,".contains(c)).to_string()
+}
+
+/// Insults from games since joining, scored by Claude (not the local model), not handled yet,
+/// best first. The same insult from several messages counts once with its average score.
+pub fn candidates(games: &[Game], joined_ms: i64, done: &BTreeMap<String, String>) -> Vec<Candidate> {
+    let mut groups: BTreeMap<String, (Candidate, u32, u32)> = BTreeMap::new();
+    for g in games.iter().filter(|g| g.end_ms.unwrap_or(0) >= joined_ms) {
+        for m in &g.messages {
+            let Some(o) = m.originality.filter(|o| *o >= 1 && m.toxic && !m.own && !m.originality_local) else { continue };
+            let key = insult_key(&m.text);
+            if key.is_empty() || done.contains_key(&key) {
+                continue;
+            }
+            let e = groups.entry(key.clone()).or_insert_with(|| {
+                (Candidate { key, text: m.text.trim().to_string(), translation: m.translation.clone(), originality: 0 }, 0, 0)
+            });
+            e.1 += o as u32;
+            e.2 += 1;
+        }
+    }
+    let mut list: Vec<Candidate> = groups
+        .into_values()
+        .map(|(mut c, sum, n)| {
+            c.originality = ((sum as f32 / n as f32).round() as u8).clamp(1, 10);
+            c
+        })
+        .filter(|c| c.originality >= MIN_SHARE_ORIGINALITY)
+        .collect();
+    list.sort_by(|a, b| b.originality.cmp(&a.originality));
+    list
+}
+
+/// Turns sharing of insult texts on or off. Off deletes the shared insults online.
+pub fn set_share_insults(on: bool) -> Result<(), String> {
+    let mut s = settings();
+    if !s.enabled {
+        return Err("join the world leaderboard first".into());
+    }
+    if !on && s.share_insults && s.registered {
+        post("/api/insults/clear", &serde_json::json!({ "id": s.id }))?;
+    }
+    if !on {
+        s.insults_done.clear();
+    }
+    s.share_insults = on;
+    save(&s);
+    log(if on { "World leaderboard: sharing most original insults" } else { "World leaderboard: insult sharing off, shared insults deleted" });
+    Ok(())
+}
+
+/// Shares up to the daily limit of the player's best new insults, each checked by Claude first.
+fn share_insults(games: &[Game]) {
+    let mut s = settings();
+    let today = chrono::Utc::now().format("%Y-%m-%d").to_string();
+    if s.insults_day != today {
+        s.insults_day = today;
+        s.insults_today = 0;
+    }
+    let room = INSULTS_PER_DAY.saturating_sub(s.insults_today) as usize;
+    let list: Vec<Candidate> = candidates(games, s.joined_ms, &s.insults_done).into_iter().take(room).collect();
+    if list.is_empty() {
+        save(&s);
+        return;
+    }
+    // After a failed check wait 30 minutes instead of asking Claude every minute.
+    static RETRY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    let now = chrono::Utc::now().timestamp_millis();
+    if now < RETRY_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        save(&s);
+        return;
+    }
+    // Only Claude decides what may be public, also when the local model rates.
+    let cfg = crate::config::read();
+    let Some(cli) = crate::claude::find(&cfg.claude_path).filter(|p| p.is_file()) else { return };
+    if !crate::claude::has_token() {
+        return;
+    }
+    let backend = crate::rater::Backend::Claude { cli, model: cfg.claude_model.clone() };
+    let insults: Vec<crate::claude::Insult> =
+        list.iter().map(|c| crate::claude::Insult { text: c.text.clone(), translation: c.translation.clone(), ally_all_chat: false }).collect();
+    let adapter = crate::adapters::create("lol");
+    let info = crate::claude::GameInfo { name: adapter.as_deref().map(|a| a.name()).unwrap_or("an online game"), hints: "" };
+    let ok = match backend.check_shareable(&info, &insults) {
+        Ok(v) => v,
+        Err(e) => {
+            log(&format!("World leaderboard: insult check failed: {e}"));
+            RETRY_MS.store(now + 30 * 60_000, std::sync::atomic::Ordering::Relaxed);
+            save(&s);
+            return;
+        }
+    };
+    let mut send = Vec::new();
+    for (c, ok) in list.iter().zip(ok) {
+        if ok {
+            send.push(c);
+        } else {
+            s.insults_done.insert(c.key.clone(), "not public (check)".into());
+        }
+    }
+    if !send.is_empty() {
+        let body: Vec<serde_json::Value> =
+            send.iter().map(|c| serde_json::json!({ "text": c.text, "translation": c.translation, "originality": c.originality })).collect();
+        match post("/api/insults", &serde_json::json!({ "id": s.id, "insults": body })) {
+            Ok(v) => {
+                let results = v["results"].as_array().cloned().unwrap_or_default();
+                for (c, r) in send.iter().zip(results.iter()) {
+                    match (r["ok"].as_bool(), r["reason"].as_str()) {
+                        (Some(true), _) => {
+                            s.insults_done.insert(c.key.clone(), "sent".into());
+                            s.insults_today += 1;
+                        }
+                        // Over the limit: try again tomorrow.
+                        (_, Some("too many today")) => s.insults_today = INSULTS_PER_DAY,
+                        (_, reason) => {
+                            s.insults_done.insert(c.key.clone(), format!("not public ({})", reason.unwrap_or("server")));
+                        }
+                    }
+                }
+                log(&format!("World leaderboard: {} insults shared", send.len()));
+            }
+            Err(e) => log(&format!("World leaderboard: insult upload failed: {e}")),
+        }
+    }
+    save(&s);
 }
 
 fn path() -> std::path::PathBuf {
@@ -180,7 +332,13 @@ pub fn sync_loop(shared: Shared) {
             s = settings();
         }
         let running = shared.lock().unwrap().current.as_ref().map(|g| g.id.clone());
-        let todo: Vec<(String, serde_json::Value)> = crate::engine::all_games_live(&shared)
+        let all = crate::engine::all_games_live(&shared);
+        if s.share_insults && s.registered {
+            let done: Vec<Game> = all.iter().filter(|g| Some(&g.id) != running.as_ref()).cloned().collect();
+            share_insults(&done);
+            s = settings();
+        }
+        let todo: Vec<(String, serde_json::Value)> = all
             .iter()
             .filter(|g| Some(&g.id) != running.as_ref() && g.end_ms.unwrap_or(0) >= s.joined_ms)
             .filter_map(|g| entry(g).map(|e| (g.id.clone(), e)))
@@ -239,6 +397,26 @@ mod tests {
         assert_eq!((e["positive"].as_u64(), e["toxic"].as_u64()), (Some(1), Some(0)));
         g.result = Some("cancelled".into());
         assert!(entry(&g).is_none());
+    }
+
+    #[test]
+    fn insult_candidates() {
+        let mut g = Game::new("lol");
+        g.end_ms = Some(100);
+        for (text, o, local) in [("Bronzie.", 6, false), ("bronzie", 8, false), ("noob", 1, false), ("map awareness", 9, true), ("loading screen brain", 9, false)] {
+            g.add(text.into(), 0, "ingame", "x".into(), text.into(), false);
+            let m = g.messages.last_mut().unwrap();
+            m.rating = Some(Rating::Negative);
+            m.toxic = true;
+            m.originality = Some(o);
+            m.originality_local = local;
+        }
+        let c = candidates(&[g.clone()], 0, &BTreeMap::new());
+        assert_eq!(c.iter().map(|c| (c.key.as_str(), c.originality)).collect::<Vec<_>>(), [("loading screen brain", 9), ("bronzie", 7)]);
+        let done = BTreeMap::from([("bronzie".to_string(), "sent".to_string())]);
+        assert_eq!(candidates(&[g.clone()], 0, &done).len(), 1);
+        assert!(candidates(&[g], 101, &BTreeMap::new()).is_empty(), "games before joining");
+        assert_eq!(insult_key("  Noob   team!! "), "noob team");
     }
 
     #[test]

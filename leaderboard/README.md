@@ -1,7 +1,10 @@
 # ToxiCount world leaderboard (server)
 
 A Cloudflare Worker with a D1 database. Free plan is enough (100,000 requests per day).
-It stores only numbers per game and the display names players chose; see `schema.sql`.
+It stores numbers per game, the display names players chose and, with a separate consent, the texts of their most original insults; see `schema.sql`.
+
+After an update that adds tables, run the schema again (it only creates what is missing):
+`npx wrangler d1 execute toxicount --remote --file schema.sql`, then `npx wrangler deploy`.
 
 ## Deploy (once)
 Needs a free Cloudflare account and Node.js (`winget install OpenJS.NodeJS.LTS`).
@@ -31,7 +34,9 @@ Then set `leaderboard_url` to `http://127.0.0.1:8787` (plain http is only accept
 |---|---|---|
 | `POST /api/join` | `{id, name}` | Join or rename. `id`: 32 hex digits, random, secret. Name 3 to 20 characters, unique. |
 | `POST /api/games` | `{id, games: [{key, game, start_ms, positive, negative, toxic, result, clean}]}` | Upload or update up to 50 finished games. |
-| `POST /api/leave` | `{id}` | Deletes the player and all their games. |
+| `POST /api/insults` | `{id, insults: [{text, translation, originality}]}` | Share up to 3 new insults a day (text 3 to 120 characters, originality 1 to 10). Texts with links, long numbers or words from the block list are refused. |
+| `POST /api/insults/clear` | `{id}` | Deletes the player's shared insults. |
+| `POST /api/leave` | `{id}` | Deletes the player, their games and insults. |
 | `GET /api/leaderboard` | | Boards as JSON, cached 60 s. |
 
 ## Cheating and abuse

@@ -135,7 +135,7 @@ impl Setup {
         ui.add_space(6.0);
         ui.label("Compare yourself with other ToxiCount players: most insults collected, highest share of positive messages, longest streak of clean games, most positive messages this week.");
         ui.add_space(6.0);
-        ui.label(egui::RichText::new("Shared per finished game: only the counts (positive, negative, toxic), win or loss and the start time, under a name you choose. Never chat texts, never names of other players, no Riot ID. You can leave at any time on the statistics page, which deletes all your data online.").color(GREY));
+        ui.label(egui::RichText::new("Shared per finished game: only the counts (positive, negative, toxic), win or loss and the start time, under a name you choose. No chat texts (sharing your most original insults is a separate choice on the statistics page), never names of other players, no Riot ID. You can leave at any time on the statistics page, which deletes all your data online.").color(GREY));
         ui.add_space(10.0);
         ui.checkbox(&mut self.join, "Yes, I want to take part");
         ui.add_enabled_ui(self.join, |ui| {

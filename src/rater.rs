@@ -95,6 +95,17 @@ impl Backend {
         claude::parse_originality(&answer, insults.len())
     }
 
+    /// Which insults may be shown publicly (only asked of Claude, see leaderboard.rs).
+    pub fn check_shareable(&self, game: &GameInfo, insults: &[Insult]) -> Result<Vec<bool>, String> {
+        if insults.is_empty() {
+            return Ok(Vec::new());
+        }
+        let format = serde_json::json!({ "type": "array", "items": { "type": "object",
+            "properties": { "i": { "type": "integer" }, "ok": { "type": "boolean" } }, "required": ["i", "ok"] } });
+        let answer = self.run(&claude::share_check_prompt(game, insults), format)?;
+        claude::parse_share_check(&answer, insults.len())
+    }
+
     /// Sends one prompt; Ollama is held to `format` (a JSON schema).
     fn run(&self, prompt: &str, format: serde_json::Value) -> Result<String, String> {
         match self {
