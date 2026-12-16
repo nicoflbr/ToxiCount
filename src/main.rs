@@ -10,6 +10,7 @@ mod config;
 mod engine;
 mod http;
 mod image;
+mod install;
 mod leaderboard;
 mod ocr;
 mod phone;
@@ -32,22 +33,30 @@ fn main() -> eframe::Result<()> {
     }
     let first_start = !config::exists();
     let cfg = config::load();
-    let mode = std::env::args().nth(1);
+    // "--prepare=claude,local" from the installer: set these up in the setup window, then start.
+    let prepare = std::env::args().find_map(|a| a.strip_prefix("--prepare=").map(str::to_string));
+    let mode = std::env::args().nth(1).filter(|m| !m.starts_with("--prepare="));
     if mode.as_deref() == Some("--setup") {
-        return setup::run(&cfg);
+        // "--setup --prepare=claude,local": the installer asks to set these up right away.
+        return setup::run(&cfg, &prepare.unwrap_or_default());
     }
     // First start by hand (not by the autostart watcher): ask the setup questions first.
-    if first_start && mode.is_none() && std::env::var("TOXICOUNT_AUTO").is_err() {
+    if (first_start || prepare.is_some()) && mode.is_none() && std::env::var("TOXICOUNT_AUTO").is_err() {
         if let Ok(exe) = std::env::current_exe() {
-            let _ = std::process::Command::new(exe).arg("--setup").status();
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg("--setup");
+            if let Some(p) = &prepare {
+                cmd.arg(format!("--prepare={p}"));
+            }
+            let _ = cmd.status();
         }
     }
     let cfg = config::load();
-    if std::env::args().nth(1).as_deref() == Some("--watch") {
+    if mode.as_deref() == Some("--watch") {
         watcher(&cfg);
         return Ok(());
     }
-    if let Some(mode) = std::env::args().nth(1) {
+    if let Some(mode) = mode {
         check_mode(&mode, &cfg);
         return Ok(());
     }
@@ -218,6 +227,41 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             }
         }
         // Rates sample messages with the configured backend (some in other languages, to test the translation).
+        // Runs a setup job in the console: --setup-run claude | local (same as the setup window's buttons).
+        "--setup-run" => {
+            let what = std::env::args().nth(2).unwrap_or_default();
+            let p: install::Shared = Default::default();
+            let c = cfg.clone();
+            match what.as_str() {
+                "claude" => install::start(&p, move |p| install::setup_claude(p, &c.claude_path, &c.claude_model)),
+                "local" => {
+                    let model = std::env::args().nth(3).unwrap_or_else(|| rater::PREFERRED_MODELS[0].to_string());
+                    install::start(&p, move |p| install::setup_local(p, &c.ollama_url, &model))
+                }
+                _ => {
+                    println!("Usage: --setup-run claude | local");
+                    return;
+                }
+            }
+            let (mut step, mut seen) = (String::new(), std::collections::HashSet::new());
+            loop {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let s = p.lock().unwrap().clone();
+                if s.step != step {
+                    println!("== {}", s.step);
+                    step = s.step.clone();
+                }
+                for l in s.log.iter().chain(std::iter::once(&s.hint)).filter(|l| !l.is_empty()) {
+                    if seen.insert(l.clone()) {
+                        println!("   {l}");
+                    }
+                }
+                if let Some(r) = s.result {
+                    println!("{}", match r { Ok(m) => format!("OK: {m}"), Err(e) => format!("FAILED: {e}") });
+                    return;
+                }
+            }
+        }
         "--claude-test" | "--rating-test" => {
             let samples = [
                 "gg wp, well played", "well that went really good", "ff15 jungle diff", "drag 1 min", "uninstall du hurensohn",
@@ -320,7 +364,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => out += "Unknown mode. Available: --setup, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --leaderboard-leave, --watch\n",
+        _ => out += "Unknown mode. Available: --setup, --setup-run, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --leaderboard-leave, --watch\n",
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);

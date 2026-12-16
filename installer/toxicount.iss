@@ -48,6 +48,18 @@ en.StartStats=ToxiCount statistics
 de.StartStats=ToxiCount Statistik
 en.LaunchNow=Start ToxiCount now
 de.LaunchNow=ToxiCount jetzt starten
+en.RatingCaption=Rating the chat messages
+de.RatingCaption=Bewertung der Chatnachrichten
+en.RatingDescription=What should the setup prepare? It runs after the installation, with progress.
+de.RatingDescription=Was soll die Einrichtung vorbereiten? Sie läuft nach der Installation, mit Fortschritt.
+en.RatingSub=ToxiCount rates the messages with Claude (most accurate, needs a Claude subscription) or with a local model on your graphics card. You can change this later in the ToxiCount setup.
+de.RatingSub=ToxiCount bewertet die Nachrichten mit Claude (am genauesten, braucht ein Claude-Abo) oder mit einem lokalen Modell auf deiner Grafikkarte. Das lässt sich später in der ToxiCount-Einrichtung ändern.
+en.SetupClaude=Set up Claude: install Claude Code if needed and sign in in the browser
+de.SetupClaude=Claude einrichten: Claude Code bei Bedarf installieren und im Browser anmelden
+en.SetupLocal=Set up the local model: Ollama and up to 7 GB download (needs a graphics card with 6 GB video memory)
+de.SetupLocal=Lokales Modell einrichten: Ollama und bis zu 7 GB Download (braucht eine Grafikkarte mit 6 GB Videospeicher)
+en.AlreadyReady= (already signed in)
+de.AlreadyReady= (schon angemeldet)
 en.AskLeave=You take part in the ToxiCount world leaderboard.%n%nAlso delete your entry and all your data there?
 de.AskLeave=Du nimmst an der ToxiCount-Weltrangliste teil.%n%nDeinen Eintrag und alle deine Daten dort auch löschen?
 en.AskData=Also delete your statistics, games, images and settings?%n%nFolder: %1%n%nChoose No to keep them, for example for a later reinstall.
@@ -69,11 +81,67 @@ Name: "{autodesktop}\ToxiCount"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 
 [Run]
 ; First start shows the setup window (rating, leaderboard, autostart), then the overlay.
-Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchNow}"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\{#AppExe}"; Parameters: "{code:PrepareParams}"; Description: "{cm:LaunchNow}"; Flags: postinstall nowait skipifsilent
 
 [Code]
 const
   RunKey = '{#RunKey}';
+
+var
+  RatingPage: TInputOptionWizardPage;
+
+function ClaudeReady(): Boolean;
+var
+  Token: String;
+begin
+  Result := RegQueryStringValue(HKCU, 'Environment', 'CLAUDE_CODE_OAUTH_TOKEN', Token) and (Length(Token) > 20);
+end;
+
+{ Page after the tasks: what the setup window should set up after the installation. Not shown
+  for updates (config.json exists), there everything stays as it is. }
+procedure InitializeWizard();
+var
+  ClaudeText, LocalText: String;
+begin
+  ClaudeText := CustomMessage('SetupClaude');
+  if ClaudeReady() then
+    ClaudeText := ClaudeText + CustomMessage('AlreadyReady');
+  LocalText := CustomMessage('SetupLocal');
+  RatingPage := CreateInputOptionPage(wpSelectTasks, CustomMessage('RatingCaption'), CustomMessage('RatingDescription'), CustomMessage('RatingSub'), False, False);
+  RatingPage.Add(ClaudeText);
+  RatingPage.Add(LocalText);
+  { Claude by default; the local model only on request, it is a large download. }
+  RatingPage.Values[0] := not ClaudeReady();
+  RatingPage.Values[1] := False;
+end;
+
+function ShouldSkipPage(PageID: Integer): Boolean;
+begin
+  Result := (PageID = RatingPage.ID) and FileExists(ExpandConstant('{#DataDir}\config.json'));
+end;
+
+{ "--prepare=claude,local" for the first start: the setup window starts these jobs. }
+function PrepareParams(Param: String): String;
+var
+  Jobs: String;
+begin
+  Jobs := '';
+  if not ShouldSkipPage(RatingPage.ID) then
+  begin
+    if RatingPage.Values[0] then
+      Jobs := 'claude';
+    if RatingPage.Values[1] then
+    begin
+      if Jobs <> '' then
+        Jobs := Jobs + ',';
+      Jobs := Jobs + 'local';
+    end;
+  end;
+  if Jobs = '' then
+    Result := ''
+  else
+    Result := '--prepare=' + Jobs;
+end;
 
 function AppPath(): String;
 begin

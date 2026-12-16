@@ -140,7 +140,7 @@ impl Backend {
     /// Short reason for the overlay when rating fails.
     pub fn short_error(&self, e: &str) -> String {
         match self {
-            Backend::Claude { .. } if e.contains("authenticate") || e.contains("login") => "Claude token missing, see README (setup-token)".into(),
+            Backend::Claude { .. } if e.contains("authenticate") || e.contains("login") => "Claude is not signed in: open the ToxiCount setup (Set up Claude)".into(),
             Backend::Ollama { model, .. } if e.contains("not found") => format!("Ollama model {model} missing: ollama pull {model}"),
             _ => e.to_string(),
         }
@@ -204,15 +204,15 @@ pub fn detect(cfg: &Config) -> Status {
     let model = best_local.clone().unwrap_or_else(|| cfg.ollama_model.clone());
     let (backend, fallback, reason) = match (claude_ok, &best_local) {
         (true, Some(m)) => ("claude", true, format!("Claude rates best; {m} steps in when Claude is not available.")),
-        (true, None) => ("claude", false, "Claude rates best. Install Ollama and a local model to keep rating when Claude is not available.".to_string()),
+        (true, None) => ("claude", false, "Claude rates best. Install the local model too to keep rating when Claude is not available.".to_string()),
         (false, Some(m)) => ("ollama", false, format!("No Claude subscription set up: {m} rates locally.")),
         (false, None) => (
             "claude",
             false,
             if claude_cli {
-                "Claude Code is installed but has no token yet: run claude setup-token (see README), or install Ollama for local rating.".to_string()
+                "Claude Code is installed but not signed in yet: use Set up Claude, or install the local model.".to_string()
             } else {
-                "Nothing set up yet: install Claude Code (subscription) or Ollama with a local model (see README).".to_string()
+                "Nothing set up yet: use Set up Claude (needs a Claude subscription) or Install local model (needs a graphics card).".to_string()
             },
         ),
     };

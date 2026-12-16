@@ -80,6 +80,13 @@ pub fn find(configured: &str) -> Option<PathBuf> {
             }
         }
     }
+    // Native install from claude.ai/install.ps1 (also used by the setup).
+    if let Ok(home) = std::env::var("USERPROFILE") {
+        let p = PathBuf::from(home).join(".local").join("bin").join("claude.exe");
+        if p.is_file() {
+            return Some(p);
+        }
+    }
     let base = PathBuf::from(std::env::var("APPDATA").ok()?).join("Claude").join("claude-code");
     let mut candidates: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
     for version in std::fs::read_dir(base).ok()?.flatten() {
@@ -283,10 +290,24 @@ pub fn parse_originality(text: &str, count: usize) -> Result<Vec<Option<(u8, Opt
 
 /// The long-lived token. Processes started from another program (a terminal, the watcher)
 /// may not have the user environment variable, so it is also read from `HKCU\Environment`.
+/// Only a found token is kept: the setup can add one while the program runs.
+static TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 fn oauth_token() -> Option<String> {
-    static TOKEN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    TOKEN
-        .get_or_init(|| {
+    let mut cached = TOKEN.lock().unwrap();
+    if cached.is_none() {
+        *cached = read_token();
+    }
+    cached.clone()
+}
+
+/// Reads the token again on the next use (after the setup stored a new one).
+pub fn forget_token() {
+    *TOKEN.lock().unwrap() = None;
+}
+
+fn read_token() -> Option<String> {
+    (|| {
             if let Ok(t) = std::env::var("CLAUDE_CODE_OAUTH_TOKEN") {
                 if !t.trim().is_empty() {
                     return Some(t.trim().to_string());
@@ -306,8 +327,7 @@ fn oauth_token() -> Option<String> {
                 .and_then(|l| l.split_whitespace().last())
                 .map(str::to_string)
                 .filter(|t| t.len() > 20)
-        })
-        .clone()
+    })()
 }
 
 /// Whether the long-lived token for the CLI is set up.
@@ -344,7 +364,7 @@ pub fn run(cli: &PathBuf, model: &str, prompt: &str) -> Result<String, String> {
         Some(t) => {
             cmd.env("CLAUDE_CODE_OAUTH_TOKEN", t);
         }
-        None => return Err("Claude token missing: run `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN (see README)".into()),
+        None => return Err("Claude is not signed in: run toxicount.exe --setup and use Set up Claude".into()),
     }
     let mut child = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {

@@ -1,7 +1,9 @@
 //! Setup window (`toxicount.exe --setup`, also shown on the first start): who rates the
-//! messages, the world leaderboard question and autostart with League.
+//! messages (and setting up Claude or the local model from nothing), the world leaderboard
+//! question and autostart with League.
 
 use crate::config::{self, Config};
+use crate::install;
 use crate::rater::{self, Choice, Status};
 use eframe::egui;
 use std::sync::{Arc, Mutex};
@@ -10,6 +12,13 @@ const GOLD: egui::Color32 = egui::Color32::from_rgb(200, 170, 110);
 const GREEN: egui::Color32 = egui::Color32::from_rgb(63, 179, 127);
 const RED: egui::Color32 = egui::Color32::from_rgb(229, 83, 75);
 const GREY: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
+
+/// A setup job: Claude Code with sign-in, or Ollama with the local model.
+#[derive(PartialEq, Clone, Copy, Debug)]
+enum Job {
+    Claude,
+    Local,
+}
 
 #[derive(PartialEq, Clone, Copy)]
 enum Page {
@@ -30,14 +39,25 @@ struct Setup {
     autostart: bool,
     message: String,
     summary: Vec<String>,
+    cfg: Config,
+    progress: install::Shared,
+    /// Job running or last run, and jobs still to run (from the installer's choice).
+    job: Option<Job>,
+    queue: Vec<Job>,
 }
 
-pub fn run(cfg: &Config) -> eframe::Result<()> {
+/// `prepare`: jobs the installer asked for ("claude", "local"), started right away.
+pub fn run(cfg: &Config, prepare: &str) -> eframe::Result<()> {
     let status = Arc::new(Mutex::new(None));
-    {
-        let (s, c) = (status.clone(), cfg.clone());
-        std::thread::spawn(move || *s.lock().unwrap() = Some(rater::detect(&c)));
-    }
+    detect(&status, cfg);
+    let queue = prepare
+        .split(',')
+        .filter_map(|j| match j.trim() {
+            "claude" => Some(Job::Claude),
+            "local" => Some(Job::Local),
+            _ => None,
+        })
+        .collect();
     let lb = crate::leaderboard::settings();
     let installed = !crate::installed_by_installer()
         && std::env::current_exe().map(|p| p == config::data_dir().join("app").join("toxicount.exe")).unwrap_or(false);
@@ -52,12 +72,25 @@ pub fn run(cfg: &Config) -> eframe::Result<()> {
         autostart: installed || autostart_registered(),
         message: String::new(),
         summary: Vec::new(),
+        cfg: cfg.clone(),
+        progress: Arc::new(Mutex::new(install::Progress::default())),
+        job: None,
+        queue,
     };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("ToxiCount setup").with_inner_size([560.0, 470.0]).with_resizable(false),
+        viewport: egui::ViewportBuilder::default().with_title("ToxiCount setup").with_inner_size([600.0, 600.0]).with_resizable(false),
         ..Default::default()
     };
     eframe::run_native("ToxiCount setup", options, Box::new(move |_cc| Ok(Box::new(app))))
+}
+
+/// Checks Claude Code and Ollama in the background (takes a moment).
+fn detect(status: &Arc<Mutex<Option<Status>>>, cfg: &Config) {
+    let (s, c) = (status.clone(), cfg.clone());
+    std::thread::spawn(move || {
+        let st = rater::detect(&c);
+        *s.lock().unwrap() = Some(st);
+    });
 }
 
 fn autostart_registered() -> bool {
@@ -89,8 +122,9 @@ impl Setup {
             self.choice = st.recommended.clone();
         }
         check(ui, st.claude_cli, "Claude Code installed");
-        check(ui, st.claude_token, "Claude token set up (claude setup-token, see README)");
+        check(ui, st.claude_token, "Claude signed in (long-lived token)");
         check(ui, st.ollama_running, &if st.ollama_running { format!("Ollama running, {} models", st.ollama_models.len()) } else { "Ollama running".into() });
+        self.jobs(ui, &st);
         ui.add_space(6.0);
         ui.label(egui::RichText::new(format!("Recommended: {}", st.reason)).color(GOLD));
         ui.add_space(8.0);
@@ -116,10 +150,112 @@ impl Setup {
         });
         let needs_local = self.choice.backend == "ollama" || self.choice.fallback;
         if needs_local && !st.ollama_models.contains(&self.choice.ollama_model) {
-            ui.label(egui::RichText::new(format!("Install first: winget install Ollama.Ollama, then ollama pull {}", self.choice.ollama_model)).color(RED).small());
+            ui.label(egui::RichText::new("The local model is not installed yet: use \"Install local model\" above.").color(RED).small());
         }
         if self.choice.backend == "claude" && !(st.claude_cli && st.claude_token) {
-            ui.label(egui::RichText::new("Claude is not ready yet: install Claude Code and run claude setup-token (see README).").color(RED).small());
+            ui.label(egui::RichText::new("Claude is not ready yet: use \"Set up Claude\" above (needs a Claude subscription).").color(RED).small());
+        }
+    }
+
+    /// Buttons to set up Claude or the local model from nothing, and the progress of a running job.
+    fn jobs(&mut self, ui: &mut egui::Ui, st: &Status) {
+        let p = self.progress.lock().unwrap().clone();
+        // A finished job: use what it set up, then check again (the next queued job waits for it).
+        if !p.running {
+            if let Some(job) = self.job.take() {
+                if matches!(p.result, Some(Ok(_))) {
+                    let claude_ready = job == Job::Claude || (st.claude_cli && st.claude_token);
+                    match job {
+                        Job::Claude => self.choice.backend = "claude".into(),
+                        Job::Local => {
+                            self.choice.ollama_model = rater::PREFERRED_MODELS[0].to_string();
+                            if claude_ready {
+                                self.choice.fallback = true;
+                            } else {
+                                self.choice.backend = "ollama".into();
+                            }
+                        }
+                    }
+                    self.choice_from_recommendation = false;
+                }
+                *self.status.lock().unwrap() = None;
+                detect(&self.status, &self.cfg);
+                ui.ctx().request_repaint();
+                return;
+            }
+            if !self.queue.is_empty() {
+                let next = self.queue.remove(0);
+                let done = match next {
+                    Job::Claude => st.claude_cli && st.claude_token,
+                    Job::Local => st.ollama_models.iter().any(|m| m == rater::PREFERRED_MODELS[0]),
+                };
+                if !done {
+                    self.start(next);
+                }
+                ui.ctx().request_repaint();
+                return;
+            }
+        }
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            ui.add_enabled_ui(!p.running, |ui| {
+                if !(st.claude_cli && st.claude_token) && ui.button("Set up Claude").on_hover_text("Installs Claude Code if needed and signs in with your Claude subscription in the browser.").clicked() {
+                    self.start(Job::Claude);
+                }
+                if !st.ollama_models.iter().any(|m| m == rater::PREFERRED_MODELS[0])
+                    && ui.button("Install local model").on_hover_text("Installs Ollama if needed (official installer, about 2 GB) and downloads the ToxiCount model (about 5 GB). Best with a graphics card with 6 GB video memory or more.").clicked()
+                {
+                    self.start(Job::Local);
+                }
+            });
+        });
+        if p.running || p.result.is_some() {
+            ui.add_space(4.0);
+            egui::Frame::group(ui.style()).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if p.running {
+                    ui.horizontal(|ui| {
+                        ui.spinner();
+                        ui.label(&p.step);
+                    });
+                    if let Some(f) = p.fraction {
+                        ui.add(egui::ProgressBar::new(f).show_percentage());
+                    }
+                    if !p.hint.is_empty() {
+                        ui.label(egui::RichText::new(&p.hint).color(GOLD).small());
+                    }
+                    if !p.url.is_empty() {
+                        ui.hyperlink_to("Browser did not open? Open the sign-in page", &p.url);
+                    }
+                    for l in p.log.iter().rev().take(4).rev() {
+                        ui.label(egui::RichText::new(l).color(GREY).small());
+                    }
+                    ui.ctx().request_repaint_after(std::time::Duration::from_millis(300));
+                } else {
+                    match &p.result {
+                        Some(Ok(m)) => {
+                            ui.label(egui::RichText::new(format!("OK  {m}")).color(GREEN));
+                        }
+                        Some(Err(e)) => {
+                            ui.label(egui::RichText::new(format!("Setup failed: {e}")).color(RED));
+                            for l in p.log.iter().rev().take(4).rev() {
+                                ui.label(egui::RichText::new(l).color(GREY).small());
+                            }
+                            ui.label(egui::RichText::new("Try again with the button above, or see the README for the manual steps.").color(GREY).small());
+                        }
+                        None => {}
+                    }
+                }
+            });
+        }
+    }
+
+    fn start(&mut self, job: Job) {
+        self.job = Some(job);
+        let (cfg, model) = (self.cfg.clone(), rater::PREFERRED_MODELS[0].to_string());
+        match job {
+            Job::Claude => install::start(&self.progress, move |p| install::setup_claude(p, &cfg.claude_path, &cfg.claude_model)),
+            Job::Local => install::start(&self.progress, move |p| install::setup_local(p, &cfg.ollama_url, &model)),
         }
     }
 
@@ -209,7 +345,8 @@ impl eframe::App for Setup {
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| match self.page {
                     Page::Rating => {
-                        if ui.button("Next").clicked() {
+                        let busy = self.progress.lock().unwrap().running || !self.queue.is_empty();
+                        if ui.add_enabled(!busy, egui::Button::new("Next")).clicked() {
                             self.page = Page::Leaderboard;
                         }
                     }

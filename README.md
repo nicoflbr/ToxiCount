@@ -13,10 +13,11 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 ## Download and install (beta)
 1. Download `toxicount-<version>-setup.exe` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and run it. No admin rights needed; it installs to your user folder and adds ToxiCount to the Start menu (and, if you like, the desktop).
 2. Windows may show *Windows protected your PC*, because the beta is not signed. Click **More info**, then **Run anyway**.
-3. At the end of the installation ToxiCount starts, and a short setup asks three things: who rates the messages (it checks what is installed and recommends a choice), whether you want to join the world leaderboard (with a display name), and whether ToxiCount should start automatically with League. Open it again any time from the Start menu (*ToxiCount setup*).
-4. Set League to borderless or windowed mode so the in-game chat can be read.
+3. The installer asks what to prepare for rating the messages: **Claude** (most accurate, needs a Claude subscription) and/or the **local model** (no subscription, needs a graphics card with about 6 GB video memory, up to 7 GB download). Only what you tick is installed.
+4. At the end of the installation ToxiCount starts with a short setup. It sets up what you ticked, with progress: for Claude it installs Claude Code if needed (official installer, no admin) and opens the Claude sign-in in your browser; the long-lived token is stored for you. For the local model it installs [Ollama](https://ollama.com) if needed (official installer, signature checked) and downloads the ToxiCount model. Then it asks whether you want to join the world leaderboard (with a display name) and whether ToxiCount should start automatically with League. Open it again any time from the Start menu (*ToxiCount setup*); the buttons **Set up Claude** and **Install local model** are there too.
+5. Set League to borderless or windowed mode so the in-game chat can be read.
 
-Requirements: Windows 10/11, Microsoft Edge (for the image export), and either the Claude Code CLI with a Claude subscription (see *Rating* below for the one-time token setup) or [Ollama](https://ollama.com) with a local model.
+Requirements: Windows 10/11 (64 bit), Microsoft Edge (for the image export), and either a Claude subscription or a graphics card for the local model. Everything else is installed by the setup.
 
 **Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*, *Uninstall*. It also removes the autostart, offers to delete your world leaderboard entry and asks whether to keep your statistics and settings (`Documents\ToxiCount`).
 
@@ -37,9 +38,9 @@ This is a beta: expect rough edges, especially with OCR on unusual resolutions o
 ## Rating
 By default messages are rated with Claude; a local model through Ollama works too (see below), and either can stand in for the other. Claude ratings are batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged.
 
-One-time setup, because the CLI has to run without an interactive login:
+The setup (**Set up Claude**) does the one-time sign-in for you: it runs `claude setup-token`, takes the long-lived token (valid for a year) from its output and stores it as user environment variable `CLAUDE_CODE_OAUTH_TOKEN`; the token is never written to the log. By hand, the same is:
 ```powershell
-& (Get-ChildItem "$env:APPDATA\Claude\claude-code\*\*\claude.exe" | Sort-Object LastWriteTime | Select-Object -Last 1) setup-token
+claude setup-token
 ```
 Store the token as user environment variable `CLAUDE_CODE_OAUTH_TOKEN`:
 ```powershell
@@ -50,7 +51,7 @@ Then restart the tool. If rating fails, messages stay pending and are rated late
 The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --strict-mcp-config --setting-sources ""`): chat messages come from other players, so instructions hidden in them cannot make it run anything.
 
 ### Without a Claude subscription: local model through Ollama
-ToxiCount can also rate with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`). Recommended is the model fine-tuned for ToxiCount, [`nicoflbr/toxicount-qwen4b`](https://ollama.com/nicoflbr/toxicount-qwen4b) (based on Qwen3.5 4B, Apache 2.0):
+ToxiCount can also rate with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`). Recommended is the model fine-tuned for ToxiCount, [`nicoflbr/toxicount-qwen4b`](https://ollama.com/nicoflbr/toxicount-qwen4b) (based on Qwen3.5 4B, Apache 2.0). The setup (**Install local model**) installs both; by hand:
 ```powershell
 winget install Ollama.Ollama
 ollama pull nicoflbr/toxicount-qwen4b
@@ -113,6 +114,7 @@ The server is a small Cloudflare Worker in [`leaderboard/`](leaderboard/README.m
 | `toxicount.exe --rating-test` | Rating through the configured backend (Claude CLI or Ollama); `--claude-test` still works |
 | `toxicount.exe --ocr-test` | Text recognition in the configured chat region, saves `ocr_last.bmp` |
 | `toxicount.exe --ocr-test-full` | Text recognition on the whole screen |
+| `toxicount.exe --setup-run claude` / `local` | Runs the setup's **Set up Claude** or **Install local model** in the console and prints each step, for troubleshooting |
 | `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` through the same steps as a live game (alignment, confirmation, leaked line tails, double readings) and shows which messages would be counted; alt-click pings are marked. Set `TOXICOUNT_OWN_NAME` to your Riot name to filter your own leaked name too |
 | `toxicount.exe --prompt-dump <eval.json> <prompts.json>` | Writes the exact rating prompts for a set of test cases, to compare rating models |
 
