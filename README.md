@@ -140,6 +140,9 @@ Steps:
 
 `src/adapters/league/` is the full example: phases, champ select and post game chat and the result through the League client API, its chat format, the profanity filter gaps and alt-click pings. Good next candidates are games with an official game state API (CS2 and Dota 2 have Game State Integration). Games with voice chat only cannot be read.
 
+## Privacy
+Everything stays on your PC, except: with Claude as the rating, each message goes with its sender (in-game name and champion) and the earlier messages of the game to Anthropic (USA) through your own Claude account; with the local model nothing leaves your PC. The world leaderboard is opt-in and shares counts per game under a display name, and only with a second consent your most original insults (without who wrote them). Details, server and deletion: [PRIVACY.md](PRIVACY.md).
+
 ## Security
 - The statistics page only listens on `127.0.0.1` and only answers requests addressed to `127.0.0.1` or `localhost` (protection against DNS rebinding).
 - The phone server only serves PNG files from the image folder, and only with the random key in the address.

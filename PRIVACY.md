@@ -1,0 +1,31 @@
+# Privacy
+
+ToxiCount is a free hobby project. This page explains which data it reads, where it goes and how to delete it. Short version: everything stays on your PC, except the messages sent to Claude for rating (only if you choose Claude) and what you share on the world leaderboard (only if you join).
+
+## On your PC
+- **What is read:** the in-game chat through Windows text recognition (OCR) of the chat area on your screen, and champion select and post-game chat, your own name and the teams (champions only) through League's local client interfaces. No access to game memory. Private chats with friends are not read.
+- **What is stored:** games with their chat messages, sender names, ratings and the images you create, in `Documents\ToxiCount`. Nothing there is uploaded unless described below.
+- **Delete:** delete the folder, or answer *Yes* when the uninstaller asks whether to delete your statistics.
+
+## Rating with Claude (if you choose Claude)
+- Each chat message is sent with its sender (in-game name and champion), the chat channel, the team and up to 8 earlier messages of the same game to **Anthropic** (USA) through Claude Code, with your own Claude account. Anthropic's privacy policy applies: https://www.anthropic.com/legal/privacy
+- ToxiCount does not keep Claude transcripts of the ratings on your PC.
+- **With the local model** (Ollama) nothing leaves your PC for rating.
+
+## Setup downloads
+When you let the setup install Claude Code or the local model, it downloads the official installers from claude.ai and ollama.com (GitHub) and the model from ollama.com. Those services see your IP address like any download.
+
+## World leaderboard (only if you join)
+- **Shared:** a display name you choose, a random id created on your PC, and per finished game: positive, negative and toxic counts, win or loss, the game and its start time. No Riot ID, no names of other players, no chat texts.
+- **Most original insults (separate choice):** up to 3 a day of the most original insults you received, as text with English translation and score, shown as "collected by <your display name>", never who wrote them. Before upload Claude checks each text and keeps back names, personal data, links and hate against groups; the server has a block list on top.
+- **Server:** Cloudflare Workers and D1 (Cloudflare, Inc.). Your IP address is used only to limit the number of requests: the server stores a short hash of address and date, not the address, and removes old counters. Cloudflare itself may process technical connection data: https://www.cloudflare.com/privacypolicy/
+- **Legal basis:** your consent (GDPR Art. 6(1)(a)), given when you join or turn on insult sharing.
+- **Delete:** *Leave and delete my data* on the statistics page (or answer *Yes* when uninstalling) deletes your entry, games and insults online at once. *Stop and delete them online* removes only your shared insults.
+
+## If your message appears on the leaderboard
+Shared insults never show who wrote them. If you still find a message of yours and want it removed, open an issue on GitHub; it will be deleted.
+
+## Contact
+GitHub issues: https://github.com/nicoflbr/ToxiCount/issues
+
+Last change: 2026-12-16

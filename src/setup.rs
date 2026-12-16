@@ -129,6 +129,7 @@ impl Setup {
         ui.label(egui::RichText::new(format!("Recommended: {}", st.reason)).color(GOLD));
         ui.add_space(8.0);
         ui.radio_value(&mut self.choice.backend, "claude".to_string(), "Claude (subscription, most accurate)");
+        ui.label(egui::RichText::new("With Claude the chat messages, with sender names, are sent to Anthropic (USA) for rating. The local model keeps everything on your PC.").color(GREY).small());
         ui.radio_value(&mut self.choice.backend, "ollama".to_string(), "Local model with Ollama (no subscription, faster, a bit less accurate)");
         ui.add_enabled_ui(self.choice.backend == "claude", |ui| {
             ui.checkbox(&mut self.choice.fallback, "Use the local model when Claude is not available");
@@ -273,6 +274,8 @@ impl Setup {
         ui.add_space(6.0);
         ui.label(egui::RichText::new("Shared per finished game: only the counts (positive, negative, toxic), win or loss and the start time, under a name you choose. No chat texts (sharing your most original insults is a separate choice on the statistics page), never names of other players, no Riot ID. You can leave at any time on the statistics page, which deletes all your data online.").color(GREY));
         ui.add_space(10.0);
+        ui.hyperlink_to("Privacy details", "https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md");
+        ui.add_space(4.0);
         ui.checkbox(&mut self.join, "Yes, I want to take part");
         ui.add_enabled_ui(self.join, |ui| {
             ui.horizontal(|ui| {

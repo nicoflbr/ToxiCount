@@ -404,7 +404,8 @@ async function loadRating() {
     </p>
     <p><label><input type="checkbox" id="fallback" ${c.fallback ? "checked" : ""}> Use the local model when Claude is not available</label>
       &nbsp; Local model: <select id="model" class="name">${models.map(m => `<option ${m === c.ollama_model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
-      <a class="button" href="#" id="rating-save">Save</a> <span id="rating-msg" class="muted"></span></p>`;
+      <a class="button" href="#" id="rating-save">Save</a> <span id="rating-msg" class="muted"></span></p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">With Claude the chat messages, with sender names, are sent to Anthropic (USA) for rating; the local model keeps everything on your PC. <a href="https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md" target="_blank">Privacy</a></p>`;
   el.dataset.rec = JSON.stringify(rec);
 }
 
@@ -439,11 +440,11 @@ function drawWorld() {
       <a class="button danger" href="#" id="world-leave">Leave and delete my data</a>
       <p style="margin:10px 0 0">${sharing}</p>
       <p class="muted" style="font-size:12px;margin:4px 0 0">Insult sharing: up to 3 a day of your best insults (originality 5 or more, rated by Claude), text and English translation only, never who wrote it.
-      Claude checks each one first and keeps back hate against groups, names, personal data, links and "kill yourself"; the server has a block list on top.</p></div>`;
+      Claude checks each one first and keeps back hate against groups, names, personal data, links and "kill yourself"; the server has a block list on top. <a href="https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md" target="_blank">Privacy</a></p></div>`;
   } else {
     html += `<div class="card" style="margin-bottom:12px"><b>Join the world leaderboard?</b>
       <p class="muted">From now on, ToxiCount uploads per finished game only: positive, negative and toxic counts, win or loss, and the game start time, under a name you choose.
-      No chat texts (unless you later also choose to share your most original insults), never names of other players, no Riot ID. You can leave at any time, which deletes all your data online.</p>
+      No chat texts (unless you later also choose to share your most original insults), never names of other players, no Riot ID. You can leave at any time, which deletes all your data online. <a href="https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md" target="_blank">Privacy</a></p>
       <input class="name" id="world-name" maxlength="20" placeholder="Display name (3 to 20 characters)"> <a class="button" href="#" id="world-join">I agree, join</a>
       <span id="world-msg" class="neg"></span></div>`;
   }
