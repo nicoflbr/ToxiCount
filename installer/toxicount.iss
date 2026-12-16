@@ -48,8 +48,8 @@ en.StartStats=ToxiCount statistics
 en.LaunchNow=Start ToxiCount now
 en.RatingCaption=Rating the chat messages
 en.RatingDescription=What should the setup prepare? It runs after the installation, with progress.
-en.RatingSub=ToxiCount rates the messages with Claude (most accurate, needs a Claude subscription) or with a local model on your graphics card. You can change this later in the ToxiCount setup.
-en.SetupClaude=Set up Claude: install Claude Code if needed and sign in in the browser
+en.RatingSub=ToxiCount rates the messages with a local model on your graphics card (free, everything stays on your PC) or with Claude (most accurate). For Claude you can also enter your own API key in the ToxiCount setup. You can change this later.
+en.SetupClaude=Set up Claude with your Claude subscription: install Claude Code if needed, you sign in to it yourself
 en.SetupLocal=Set up the local model: Ollama and up to 7 GB download (needs a graphics card with 6 GB video memory)
 en.AlreadyReady= (already signed in)
 en.AskLeave=You take part in the ToxiCount world leaderboard.%n%nAlso delete your entry and all your data there?
@@ -85,7 +85,9 @@ function ClaudeReady(): Boolean;
 var
   Token: String;
 begin
-  Result := RegQueryStringValue(HKCU, 'Environment', 'CLAUDE_CODE_OAUTH_TOKEN', Token) and (Length(Token) > 20);
+  { Signed in to Claude Code (its own credentials) or a token the player set up themself. }
+  Result := FileExists(ExpandConstant('{%USERPROFILE}\.claude\.credentials.json'))
+    or (RegQueryStringValue(HKCU, 'Environment', 'CLAUDE_CODE_OAUTH_TOKEN', Token) and (Length(Token) > 20));
 end;
 
 { Page after the tasks: what the setup window should set up after the installation. Not shown
@@ -101,8 +103,9 @@ begin
   RatingPage := CreateInputOptionPage(wpSelectTasks, CustomMessage('RatingCaption'), CustomMessage('RatingDescription'), CustomMessage('RatingSub'), False, False);
   RatingPage.Add(ClaudeText);
   RatingPage.Add(LocalText);
-  { Claude by default; the local model only on request, it is a large download. }
-  RatingPage.Values[0] := not ClaudeReady();
+  { Nothing ticked by default: the local model is a large download, and Claude through the
+    subscription is the player's own choice (an API key can be entered in the setup window). }
+  RatingPage.Values[0] := False;
   RatingPage.Values[1] := False;
 end;
 

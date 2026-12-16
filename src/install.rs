@@ -1,5 +1,5 @@
-//! Sets up what the rating needs, from nothing: Claude Code with its long-lived token, or
-//! Ollama with the local model. Started from the setup window (also on the installer's request),
+//! Sets up what the rating needs, from nothing: Ollama with the local model, or Claude (the
+//! player's own API key, or Claude Code with the player's own sign-in). Started from the setup window (also on the installer's request),
 //! runs in a background thread and reports its progress.
 
 use crate::claude;
@@ -96,8 +96,9 @@ pub fn start(p: &Shared, job: impl FnOnce(&Shared) -> Result<String, String> + S
 
 // ---------------------------------------------------------------- Claude
 
-/// Installs Claude Code if needed, signs in with `claude setup-token`, stores the token and
-/// checks that a rating call works.
+/// Installs Claude Code if needed, lets the player sign in to it themself (`claude auth login`
+/// in its own window: the CLI keeps the sign-in, ToxiCount never sees it) and checks that a
+/// rating call works.
 pub fn setup_claude(p: &Shared, configured_cli: &str, model: &str) -> Result<String, String> {
     let cli = match claude::find(configured_cli).filter(|c| c.is_file()) {
         Some(c) => c,
@@ -109,18 +110,32 @@ pub fn setup_claude(p: &Shared, configured_cli: &str, model: &str) -> Result<Str
             claude::find("").filter(|c| c.is_file()).ok_or("Claude Code was installed, but claude.exe was not found")?
         }
     };
-    if !claude::has_token() {
-        step(p, "Signing in to Claude: log in in the browser window that opens...");
-        let token = sign_in(p, &cli)?;
-        save_token(&token)?;
-        Installed::update(|i| i.token = Some(fingerprint(&token)));
+    if !claude::cli_signed_in(&cli) {
+        step(p, "Sign in to Claude Code in the window that opens...");
+        login(p, &cli)?;
     }
     step(p, "Testing a rating with Claude...");
     let answer = claude::run(&cli, model, "Reply with only the word OK.").map_err(|e| format!("Claude does not answer yet: {e}"))?;
     if !answer.to_uppercase().contains("OK") {
         return Err(format!("unexpected answer from Claude: {}", answer.chars().take(80).collect::<String>()));
     }
-    Ok("Claude is set up".into())
+    Ok("Claude Code is signed in".into())
+}
+
+/// Checks the player's own API key with a short call and stores it encrypted in config.json.
+pub fn setup_api_key(p: &Shared, key: &str, model: &str) -> Result<String, String> {
+    let key = key.trim();
+    if !key.starts_with("sk-ant-") || key.starts_with("sk-ant-oat") {
+        return Err("this is not an Anthropic API key (it starts with sk-ant-api...; create one at console.anthropic.com)".into());
+    }
+    step(p, "Checking the API key...");
+    let answer = claude::run_api(key, model, "Reply with only the word OK.")?;
+    if !answer.to_uppercase().contains("OK") {
+        return Err(format!("unexpected answer from Claude: {}", answer.chars().take(80).collect::<String>()));
+    }
+    let stored = claude::protect_key(key)?;
+    crate::config::update(|c| c.anthropic_api_key = stored);
+    Ok("API key checked and saved (encrypted for your Windows user)".into())
 }
 
 /// Runs the official installer script (per user, no admin): `irm https://claude.ai/install.ps1 | iex`.
@@ -136,50 +151,50 @@ fn install_claude_code(p: &Shared) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts `claude setup-token` in its own console window (it needs one for typing a code if the
-/// browser asks for it) and reads its output from a file. Returns the token.
-fn sign_in(p: &Shared, cli: &Path) -> Result<String, String> {
-    let file = std::env::temp_dir().join(format!("toxicount-signin-{}.txt", std::process::id()));
-    let _ = std::fs::remove_file(&file);
-    // The console window shows only this note: the sign-in output goes to the file.
-    let line = format!(
-        "title ToxiCount: Claude sign-in & echo Sign in to Claude in the browser. & echo If the page shows a code, paste it here and press Enter. & \"{}\" setup-token > \"{}\" 2>&1",
-        cli.display(),
-        file.display()
-    );
+/// Opens `claude auth login` in its own console window, where the player signs in themself,
+/// and waits until the CLI reports a sign-in. Nothing of the sign-in passes through ToxiCount.
+fn login(p: &Shared, cli: &Path) -> Result<(), String> {
+    let line = format!("title ToxiCount: Claude Code sign-in & \"{}\" auth login", cli.display());
     let mut cmd = Command::new("cmd.exe");
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(NEW_CONSOLE).raw_arg(format!("/c \"{line}\""));
     }
-    let mut child = cmd.spawn().map_err(|e| format!("cannot start claude setup-token: {e}"))?;
-    set(p, |s| s.hint = "Log in in the browser. If the page shows a code, paste it into the black \"ToxiCount: Claude sign-in\" window and press Enter.".into());
+    let mut child = cmd.spawn().map_err(|e| format!("cannot start claude auth login: {e}"))?;
+    set(p, |s| s.hint = "Sign in in the browser. If the page shows a code, paste it into the black \"ToxiCount: Claude Code sign-in\" window and press Enter.".into());
+    let cli = cli.to_path_buf();
     let start = Instant::now();
-    let read = || std::fs::read(&file).map(|b| strip_ansi(&String::from_utf8_lossy(&b))).unwrap_or_default();
-    let result = loop {
-        std::thread::sleep(Duration::from_millis(500));
-        let text = read();
-        for l in text.lines().rev().take(6).collect::<Vec<_>>().into_iter().rev() {
-            push_log(p, l);
-        }
-        if let Some(url) = find_sign_in_url(&text) {
-            set(p, |s| s.url = url);
+    loop {
+        std::thread::sleep(Duration::from_secs(2));
+        if claude::cli_signed_in(&cli) {
+            return Ok(());
         }
         match child.try_wait() {
-            // Only the complete output counts: a token may still be written while it runs.
-            Ok(Some(_)) => break find_token(&read()).ok_or_else(|| "the sign-in ended without a token (cancelled or failed)".to_string()),
+            Ok(Some(_)) => {
+                return if claude::cli_signed_in(&cli) { Ok(()) } else { Err("the sign-in window was closed before the sign-in finished".into()) };
+            }
             Ok(None) if start.elapsed() > Duration::from_secs(900) => {
                 let _ = child.kill();
-                break Err("the sign-in took longer than 15 minutes".into());
+                return Err("the sign-in took longer than 15 minutes".into());
             }
             Ok(None) => {}
-            Err(e) => break Err(format!("sign-in: {e}")),
+            Err(e) => return Err(format!("sign-in: {e}")),
         }
-    };
-    // The file holds the token: never leave it behind.
-    let _ = std::fs::remove_file(&file);
-    result
+    }
+}
+
+/// Removes the long-lived token that ToxiCount 0.1.0-beta.10 and beta.11 stored themselves
+/// (only that one, recognized by its fingerprint): Anthropic does not allow third-party apps to
+/// store Claude sign-in tokens. A token the player set up on their own stays.
+pub fn remove_legacy_token() {
+    let i = Installed::load();
+    let Some(fp) = &i.token else { return };
+    if user_env("CLAUDE_CODE_OAUTH_TOKEN").map(|v| fingerprint(&v) == *fp).unwrap_or(false) {
+        remove_user_env("CLAUDE_CODE_OAUTH_TOKEN");
+        crate::config::log("Removed the Claude token stored by an earlier ToxiCount setup: sign in to Claude Code with the setup (Set up Claude) or use an API key");
+    }
+    Installed::update(|i| i.token = None);
 }
 
 /// Removes terminal color and cursor codes.
@@ -229,77 +244,21 @@ pub fn strip_ansi(s: &str) -> String {
     out
 }
 
-const TOKEN_PREFIX: &str = "sk-ant-oat01-";
-
 fn token_char(c: char) -> bool {
     c.is_ascii_alphanumeric() || c == '-' || c == '_'
 }
 
-/// The long-lived token in the output of `claude setup-token`. Without a terminal the output
-/// may be wrapped: a following line made only of token characters belongs to the token.
-pub fn find_token(text: &str) -> Option<String> {
-    let lines: Vec<&str> = text.lines().collect();
-    for (i, l) in lines.iter().enumerate() {
-        let Some(at) = l.find(TOKEN_PREFIX) else { continue };
-        let mut token: String = l[at..].chars().take_while(|c| token_char(*c)).collect();
-        let ends_at_line_end = l[at..].trim_end().len() == token.len();
-        if ends_at_line_end {
-            for next in &lines[i + 1..] {
-                let n = next.trim();
-                if !n.is_empty() && n.chars().all(token_char) && n.len() < 200 {
-                    token.push_str(n);
-                    // Only a full line can be followed by more of the token.
-                    if n.len() < 40 {
-                        break;
-                    }
-                } else {
-                    break;
-                }
-            }
-        }
-        if token.len() >= TOKEN_PREFIX.len() + 40 {
-            return Some(token);
-        }
-    }
-    None
-}
-
-/// The sign-in address in the output (written twice in a row as a terminal link).
-pub fn find_sign_in_url(text: &str) -> Option<String> {
-    let at = text.find("https://claude.ai/oauth/authorize")?;
-    let rest = &text[at..];
-    let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
-    let url = &rest[..end];
-    let url = match url[8..].find("https://") {
-        Some(i) => &url[..i + 8],
-        None => url,
-    };
-    Some(url.to_string())
-}
-
-/// Hides a token in a log line.
+/// Hides anything that looks like an Anthropic key or token in a log line.
 fn mask_token(line: &str) -> String {
-    if line.contains("https://claude.ai/oauth/") {
-        return "Sign-in page opened in the browser".into();
-    }
-    match line.find(TOKEN_PREFIX) {
-        Some(at) => format!("{}{}... (token received)", &line[..at], TOKEN_PREFIX),
-        // The wrapped rest of a token: one long "word" with digits or - and _.
+    match line.find("sk-ant-") {
+        Some(at) => format!("{}sk-ant-... (hidden)", &line[..at]),
+        // The wrapped rest of a key: one long "word" with digits or - and _.
         None if line.len() >= 12 && line.chars().all(token_char) && line.chars().any(|c| c.is_ascii_digit() || c == '-' || c == '_') => "...".into(),
         None => line.to_string(),
     }
 }
 
-/// Stores the token as user environment variable CLAUDE_CODE_OAUTH_TOKEN (HKCU\Environment),
-/// tells Windows about it and uses it in this process right away.
-fn save_token(token: &str) -> Result<(), String> {
-    set_user_env("CLAUDE_CODE_OAUTH_TOKEN", token)?;
-    // SAFETY: only the setup thread changes the environment, before the rating reads it.
-    unsafe { std::env::set_var("CLAUDE_CODE_OAUTH_TOKEN", token) };
-    claude::forget_token();
-    Ok(())
-}
-
+#[cfg(test)]
 /// Sets a user environment variable like the Windows settings do, so new programs see it.
 fn set_user_env(name: &str, value: &str) -> Result<(), String> {
     #[cfg(windows)]
@@ -312,7 +271,7 @@ fn set_user_env(name: &str, value: &str) -> Result<(), String> {
         let (key, name) = (HSTRING::from("Environment"), HSTRING::from(name));
         let r = RegSetKeyValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()), REG_SZ.0, Some(data.as_ptr() as *const _), (data.len() * 2) as u32);
         if r.is_err() {
-            return Err(format!("cannot store the token: error {}", r.0));
+            return Err(format!("cannot store the variable: error {}", r.0));
         }
         let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(key.as_ptr() as isize), SMTO_ABORTIFHUNG, 3000, None);
     }
@@ -761,38 +720,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn token_from_output() {
-        let t = format!("{TOKEN_PREFIX}{}", "a1B2_c3-".repeat(12));
-        let plain = format!("\u{1b}[32m✓\u{1b}[0m Long-lived token created:\n\n{t}\n\nStore it as CLAUDE_CODE_OAUTH_TOKEN.\n");
-        assert_eq!(find_token(&strip_ansi(&plain)).as_deref(), Some(t.as_str()));
-        // Wrapped at 80 characters without a terminal.
-        let (a, b) = t.split_at(80);
-        let wrapped = format!("Your token:\n{a}\n{b}\nUse this token ...\n");
-        assert_eq!(find_token(&wrapped).as_deref(), Some(t.as_str()));
-        assert_eq!(find_token("Opening browser to sign in...\nPaste code here if prompted >"), None);
-        assert_eq!(find_token(&format!("{TOKEN_PREFIX}short")), None);
-        assert!(!mask_token(&format!("token: {t}")).contains("a1B2"));
-        let out = strip_ansi("Use the URL below to sign in\n\n\u{1b}]8;id=x;https://claude.ai/oauth/authorize?code=true&state=abc\u{1b}\\https://claude.ai/oauth/authorize?code=true&state=abc\u{1b}]8;;\u{1b}\\\n");
-        assert_eq!(find_sign_in_url(&out).as_deref(), Some("https://claude.ai/oauth/authorize?code=true&state=abc"));
-    }
-
-    /// Opens a console window, so only on request: cargo test -- --ignored fake_sign_in
-    #[test]
-    #[ignore]
-    fn fake_sign_in() {
-        let dir = std::env::temp_dir().join("toxicount-fake-cli");
-        std::fs::create_dir_all(&dir).unwrap();
-        let cli = dir.join("claude.cmd");
-        let t = format!("{TOKEN_PREFIX}{}", "Zx9_y8-W".repeat(12));
-        let (a, b) = t.split_at(80);
-        std::fs::write(&cli, format!("@echo off\r\necho Welcome\r\nping -n 3 127.0.0.1 >nul\r\necho Your OAuth token:\r\necho {a}\r\necho {b}\r\necho Store this token securely.\r\n")).unwrap();
-        let p: Shared = Default::default();
-        assert_eq!(sign_in(&p, &cli).unwrap(), t);
-        let log = p.lock().unwrap().log.join("\n");
-        assert!(!log.contains("Zx9_y8"), "token in the log: {log}");
-        let left = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&format!("toxicount-signin-{}", std::process::id()))).count();
-        assert_eq!(left, 0, "token file left behind");
-        let _ = std::fs::remove_dir_all(dir);
+    fn keys_masked() {
+        assert!(!mask_token("key: sk-ant-api03-abcdef123").contains("abcdef"));
+        assert_eq!(mask_token("Installing Claude Code"), "Installing Claude Code");
     }
 
     #[test]

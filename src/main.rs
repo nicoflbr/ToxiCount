@@ -33,6 +33,7 @@ fn main() -> eframe::Result<()> {
     }
     let first_start = !config::exists();
     let cfg = config::load();
+    install::remove_legacy_token();
     // "--prepare=claude,local" from the installer: set these up in the setup window, then start.
     let prepare = std::env::args().find_map(|a| a.strip_prefix("--prepare=").map(str::to_string));
     let mode = std::env::args().nth(1).filter(|m| !m.starts_with("--prepare="));

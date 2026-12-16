@@ -34,6 +34,11 @@ pub fn parse_lines(raw: &[OcrLine]) -> Vec<Line> {
             if !same_row && !wrap {
                 break;
             }
+            // A new image row is judged as a whole: the recognition splits system messages
+            // into pieces ("Enemy c" + "has scoced an ace!") that look harmless on their own.
+            if wrap && is_system(&row_text(raw, j)) {
+                break;
+            }
             last_y = f.y;
             let t = f.text.trim();
             if !line.text.is_empty() {
@@ -68,8 +73,12 @@ const SYSTEM_TEXTS: &[&str] = &[
     "legendary", "double kill", "triple kill", "quadra kill", "penta kill", "has taken", "turret plating",
     "minions have spawned", "welcome to summoner", "voted to surrender", "surrender vote", "has disconnected",
     "is respawning", "has been killed", "bounties", "are available", "will spawn", "has spawned",
-    // Read without "has" ("Shaclowns slain the Cloud Drake!"), team announcements
-    "slain the", "the enemy", "enemy team", "your team",
+    // Read without "has" ("Shaclowns slain the Cloud Drake!", "Seagü/a'slain Baron Nashor!"), team announcements
+    "slain", "the enemy", "enemy team", "your team", "an ace", "scored an", "baron nashor", "nashor",
+    // Objectives, surrender votes and other announcements from the game (2026-12-16)
+    "inhibitor", "respawning", "surrender", "been started", "vote failed", "bounty", "bounties", "drake!",
+    "soul!", "quest complete", "for a list of commands", "is on the way", "signals to", "signals that",
+    "has targeted", "shut down", "is on a ",
     // "We've filtered a message from X containing zero-tolerance language. They are muted for
     // the rest of the game and will no longer see any chat messages." (wraps over two lines)
     "filtered a message", "zero-tolerance", "zero tolerance", "are muted", "no longer see any chat",
@@ -86,11 +95,28 @@ pub fn filtered_sender(text: &str) -> Option<String> {
     (2..=30).contains(&name.chars().count()).then(|| name.to_string())
 }
 
+/// Text of the image row that starts with line `j` (all pieces in the same row).
+fn row_text(raw: &[OcrLine], j: usize) -> String {
+    let first = &raw[j];
+    let h = first.h.max(1.0);
+    raw[j..].iter().take_while(|l| (l.y - first.y).abs() < 0.6 * h).map(|l| l.text.trim()).collect::<Vec<_>>().join(" ")
+}
+
+/// Starts of announcements by the game. Typed chat that wraps continues mid-sentence
+/// and rarely begins with these capitalized words.
+const SYSTEM_STARTS: &[&str] = &["Enemy ", "Ally ", "The enemy", "An enemy", "A surrender", "Surrender ", "Objective ", "Type "];
+
+/// System message of the game, also when the recognition garbled parts of it.
+fn is_system(text: &str) -> bool {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    SYSTEM_STARTS.iter().any(|s| t.starts_with(s)) || SYSTEM_TEXTS.iter().any(|s| lower.contains(s))
+}
+
 /// A continuation has no sender of its own and does not look like a system message
 /// (kills contain "(Champion)", hints like "AFK Warning:" a colon).
 fn is_continuation(line: &str) -> bool {
     let t = line.trim();
-    let lower = t.to_lowercase();
     // Pure numbers come from the game UI (gold, damage), not from the chat.
     // "o", "O", "l", "I" are often misread digits ("1 ooo" = "1 000").
     let chat_text = t.chars().any(|c| c.is_alphabetic() && !"oOlI".contains(c)) || t.chars().all(|c| c == '?' || c == '!');
@@ -99,7 +125,7 @@ fn is_continuation(line: &str) -> bool {
         && parse_head(t).is_none()
         && !t.starts_with('[')
         && !t.contains(['(', ')', ':'])
-        && !SYSTEM_TEXTS.iter().any(|s| lower.contains(s))
+        && !is_system(t)
 }
 
 /// Recognizes the head of a chat line (timestamp, channel, sender). The text may be empty.
@@ -344,6 +370,32 @@ mod tests {
         assert_eq!(parse_lines(&raw)[0].text, "shaco on drake");
         let raw = vec![o("KC NEXT ADKING (Smolder): did u see the early", 0.0, 0.0), o("The enemy has slain your Herald", 0.0, 1.0)];
         assert_eq!(parse_lines(&raw)[0].text, "did u see the early");
+    }
+
+    /// Real OCR output from a game on 2026-12-16: announcements read in pieces or garbled.
+    #[test]
+    fn game_2026_12_16() {
+        let o = |t: &str, x: f32, y: f32, h: f32| OcrLine { text: t.into(), x, y, h };
+        let raw = reading_order(vec![
+            o("[Team] Sha owns (Shaco): probably over", 174.0, 186.0, 34.0),
+            o("Enemy c", 172.0, 230.0, 36.0),
+            o("has scoced an ace!", 366.0, 230.0, 26.0),
+            o("The en y Seagü/a'slain Baron Nashor!", 172.0, 274.0, 26.0),
+            o("A 'ender To.t9 •bas been started! Type /surrender or /nosurrender.", 172.0, 318.0, 26.0),
+        ]);
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["probably over"]);
+        let raw = reading_order(vec![
+            o("[All] Turms Nethuns (Master Yi): gg", 174.0, 230.0, 34.0),
+            o("Enemy inhibitor respawning soon", 172.0, 274.0, 36.0),
+            o("[All] N s E (Jinx): ggwp", 174.0, 318.0, 34.0),
+            o("Enemy inhib' r respawning soon", 172.0, 362.0, 36.0),
+        ]);
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["gg", "ggwp"]);
+        // Typed text that wraps is still appended.
+        let raw = vec![o("Kevin (Ahri): the enemy jungler is on bot so we", 172.0, 0.0, 34.0), o("can take drake now", 172.0, 44.0, 34.0)];
+        assert_eq!(parse_lines(&raw)[0].text, "the enemy jungler is on bot so we can take drake now");
     }
 
     #[test]

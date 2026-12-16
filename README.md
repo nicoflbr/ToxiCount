@@ -13,13 +13,13 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 ## Download and install (beta)
 1. Download `toxicount-<version>-setup.exe` from [Releases](https://github.com/nicoflbr/ToxiCount/releases) and run it. No admin rights needed; it installs to your user folder and adds ToxiCount to the Start menu (and, if you like, the desktop).
 2. Windows may show *Windows protected your PC*, because the beta is not signed. Click **More info**, then **Run anyway**.
-3. The installer asks what to prepare for rating the messages: **Claude** (most accurate, needs a Claude subscription) and/or the **local model** (no subscription, needs a graphics card with about 6 GB video memory, up to 7 GB download). Only what you tick is installed.
-4. At the end of the installation ToxiCount starts with a short setup. It sets up what you ticked, with progress: for Claude it installs Claude Code if needed (official installer, no admin) and opens the Claude sign-in in your browser; the long-lived token is stored for you. For the local model it installs [Ollama](https://ollama.com) if needed (official installer, signature checked) and downloads the ToxiCount model. Then it asks whether you want to join the world leaderboard (with a display name) and whether ToxiCount should start automatically with League. Open it again any time from the Start menu (*ToxiCount setup*); the buttons **Set up Claude** and **Install local model** are there too.
+3. The installer asks what to prepare for rating the messages: the **local model** (free, everything stays on your PC, needs a graphics card with about 6 GB video memory, up to 7 GB download) and/or **Claude** through your Claude subscription (most accurate). Only what you tick is installed. Claude with your own API key is set up in the setup window.
+4. At the end of the installation ToxiCount starts with a short setup. It sets up what you ticked, with progress: for Claude it installs Claude Code if needed (official installer, no admin) and opens its sign-in (`claude auth login`), where you sign in yourself; or you paste your own API key. For the local model it installs [Ollama](https://ollama.com) if needed (official installer, signature checked) and downloads the ToxiCount model. Then it asks whether you want to join the world leaderboard (with a display name) and whether ToxiCount should start automatically with League. Open it again any time from the Start menu (*ToxiCount setup*); the buttons **Set up Claude** and **Install local model** are there too.
 5. Set League to borderless or windowed mode so the in-game chat can be read.
 
-Requirements: Windows 10/11 (64 bit), Microsoft Edge (for the image export), and either a Claude subscription or a graphics card for the local model. Everything else is installed by the setup.
+Requirements: Windows 10/11 (64 bit), Microsoft Edge (for the image export), and either a graphics card for the local model, or Claude (API key or subscription). Everything else is installed by the setup.
 
-**Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*, *Uninstall*. It also removes the autostart, offers to delete your world leaderboard entry and asks whether to keep your statistics and settings (`Documents\ToxiCount`). If the ToxiCount setup installed Claude Code, the Claude token, Ollama or the local model, it lists them and offers to remove them too; what was there before ToxiCount stays (the setup records what it installed in `Documents\ToxiCount\installed.json`). Ratings no longer leave Claude transcripts on disk (`--no-session-persistence`); transcripts from older versions are offered for removal as well.
+**Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*, *Uninstall*. It also removes the autostart, offers to delete your world leaderboard entry and asks whether to keep your statistics and settings (`Documents\ToxiCount`). If the ToxiCount setup installed Claude Code, Ollama or the local model, it lists them and offers to remove them too; what was there before ToxiCount stays (the setup records what it installed in `Documents\ToxiCount\installed.json`). Ratings no longer leave Claude transcripts on disk (`--no-session-persistence`); transcripts from older versions are offered for removal as well.
 
 Without installer: the zip `toxicount-<version>-windows-x64.zip` contains just `toxicount.exe`; unzip it anywhere and start it.
 
@@ -36,21 +36,17 @@ This is a beta: expect rough edges, especially with OCR on unusual resolutions o
 - Words hidden by League's profanity filter show up as `[censored]`. Insults like `go [censored] yourself` are rated as toxic; a `[censored]` next to garbled text is treated as a reading gap. Turning the filter off gives more accurate ratings.
 
 ## Rating
-By default messages are rated with Claude; a local model through Ollama works too (see below), and either can stand in for the other. Claude ratings are batched through the Claude Code CLI (model `sonnet`, configurable via `claude_model` in `config.json`, runs on the Claude subscription). Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged.
+Messages are rated by a local model through Ollama (see below) or by Claude, and either can stand in for the other. Categories: positive, negative, neutral (info such as "drag 1 min"), plus a toxic flag. Each message is sent with its sender and the 8 messages before it, so sarcasm and who is addressed can be judged. Before anything goes to Claude, player names are replaced by placeholders ("Player 1 (Zed)"), also inside the messages; champions stay.
 
-The setup (**Set up Claude**) does the one-time sign-in for you: it runs `claude setup-token`, takes the long-lived token (valid for a year) from its output and stores it as user environment variable `CLAUDE_CODE_OAUTH_TOKEN`; the token is never written to the log. By hand, the same is:
-```powershell
-claude setup-token
-```
-Store the token as user environment variable `CLAUDE_CODE_OAUTH_TOKEN`:
-```powershell
-$t = Read-Host "Paste token"; [Environment]::SetEnvironmentVariable('CLAUDE_CODE_OAUTH_TOKEN', $t.Trim(), 'User')
-```
-Then restart the tool. If rating fails, messages stay pending and are rated later.
+Claude can be used in two ways, both set up by you in the setup window:
+- **Your own API key** (recommended for Claude): create one at [console.anthropic.com](https://console.anthropic.com/settings/keys), paste it into the setup and press **Check and save**. It is billed per use, about 3 cents per game with Sonnet. The key is stored encrypted for your Windows user (DPAPI) in `config.json` and sent only to `api.anthropic.com`.
+- **Your Claude subscription through Claude Code**: **Set up Claude** installs Claude Code if needed and opens `claude auth login`, where you sign in yourself; Claude Code keeps the sign-in, ToxiCount never reads or stores it. By hand: `claude auth login`. Anthropic does not allow other apps to handle subscription sign-ins and its rules for them have changed several times, so this way may stop working; the API key is the safe way.
+
+ToxiCount 0.1.0-beta.10 and beta.11 stored a long-lived token (`claude setup-token`) themselves. From beta.12 on, that token is removed on the next start (only the one ToxiCount stored, recognized by its fingerprint); sign in to Claude Code again or use an API key. The model is `sonnet` (`claude_model` in `config.json`). If rating fails, messages stay pending and are rated later.
 
 The CLI runs without tools, MCP servers or your Claude settings (`--tools "" --strict-mcp-config --setting-sources ""`): chat messages come from other players, so instructions hidden in them cannot make it run anything.
 
-### Without a Claude subscription: local model through Ollama
+### Local model through Ollama (default)
 ToxiCount can also rate with a local model through [Ollama](https://ollama.com) (`ollama_url`, default `http://127.0.0.1:11434`). Recommended is the model fine-tuned for ToxiCount, [`nicoflbr/toxicount-qwen4b`](https://ollama.com/nicoflbr/toxicount-qwen4b) (based on Qwen3.5 4B, Apache 2.0). The setup (**Install local model**) installs both; by hand:
 ```powershell
 winget install Ollama.Ollama
@@ -59,7 +55,7 @@ ollama pull nicoflbr/toxicount-qwen4b
 It needs about 5 GB of video memory and runs next to League on a 12 GB card. In our measurement on 105 real and hard chat messages it got 95 right where Claude Sonnet got 100, with no false "toxic" alarms, at about 0.3 seconds per message. It does not translate foreign insults, and its originality scores are rough (see below). The untuned `qwen3.5:9b` also works (93 of 105, a few false alarms).
 
 ### Choosing, and the local fallback
-Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (no token, expired token, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.
+Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed and the recommendation. Changes take effect within a few seconds, no restart needed. With **Use the local model when Claude is not available** (on by default), ToxiCount rates with the local model whenever Claude fails (not signed in, no credit, error, timeout) instead of leaving messages unrated, and tries Claude again after 5 minutes. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`.
 
 ## Usage
 Start ToxiCount from the Start menu or the desktop icon, or let it start with League (see *Autostart*).

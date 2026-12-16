@@ -8,7 +8,9 @@ ToxiCount is a free hobby project. This page explains which data it reads, where
 - **Delete:** delete the folder, or answer *Yes* when the uninstaller asks whether to delete your statistics.
 
 ## Rating with Claude (if you choose Claude)
-- Each chat message is sent with its sender (in-game name and champion), the chat channel, the team and up to 8 earlier messages of the same game to **Anthropic** (USA) through Claude Code, with your own Claude account. Anthropic's privacy policy applies: https://www.anthropic.com/legal/privacy
+- Each chat message is sent with its sender's champion, the chat channel, the team and up to 8 earlier messages of the same game to **Anthropic** (USA), with your own API key or through Claude Code with your own Claude account. Player names are replaced by placeholders ("Player 1") before sending, also inside the messages. Anthropic's privacy policy applies: https://www.anthropic.com/legal/privacy
+- With a Claude subscription, Anthropic may use the conversations for training if you allowed that in your Claude privacy settings; with an API key they are not used for training by default.
+- ToxiCount never reads or stores your Claude sign-in. An API key you enter is stored encrypted for your Windows user in `Documents\ToxiCount\config.json`.
 - ToxiCount does not keep Claude transcripts of the ratings on your PC.
 - **With the local model** (Ollama) nothing leaves your PC for rating.
 

@@ -13,10 +13,12 @@ const GREEN: egui::Color32 = egui::Color32::from_rgb(63, 179, 127);
 const RED: egui::Color32 = egui::Color32::from_rgb(229, 83, 75);
 const GREY: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
 
-/// A setup job: Claude Code with sign-in, or Ollama with the local model.
+/// A setup job: Claude Code with the player's own sign-in, checking the player's API key, or
+/// Ollama with the local model.
 #[derive(PartialEq, Clone, Copy, Debug)]
 enum Job {
     Claude,
+    ApiKey,
     Local,
 }
 
@@ -44,6 +46,8 @@ struct Setup {
     /// Job running or last run, and jobs still to run (from the installer's choice).
     job: Option<Job>,
     queue: Vec<Job>,
+    /// API key typed into the setup; cleared once it is checked and saved.
+    api_key: String,
 }
 
 /// `prepare`: jobs the installer asked for ("claude", "local"), started right away.
@@ -76,6 +80,7 @@ pub fn run(cfg: &Config, prepare: &str) -> eframe::Result<()> {
         progress: Arc::new(Mutex::new(install::Progress::default())),
         job: None,
         queue,
+        api_key: String::new(),
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default().with_icon(crate::window_icon()).with_title("ToxiCount setup").with_inner_size([600.0, 600.0]).with_resizable(false),
@@ -122,15 +127,15 @@ impl Setup {
             self.choice = st.recommended.clone();
         }
         check(ui, st.claude_cli, "Claude Code installed");
-        check(ui, st.claude_token, "Claude signed in (long-lived token)");
+        check(ui, st.claude_ready, if st.claude_api_key { "Claude ready (your API key)" } else { "Claude ready (Claude Code signed in)" });
         check(ui, st.ollama_running, &if st.ollama_running { format!("Ollama running, {} models", st.ollama_models.len()) } else { "Ollama running".into() });
         self.jobs(ui, &st);
         ui.add_space(6.0);
         ui.label(egui::RichText::new(format!("Recommended: {}", st.reason)).color(GOLD));
         ui.add_space(8.0);
-        ui.radio_value(&mut self.choice.backend, "claude".to_string(), "Claude (subscription, most accurate)");
-        ui.label(egui::RichText::new("With Claude the chat messages, with sender names, are sent to Anthropic (USA) for rating. The local model keeps everything on your PC.").color(GREY).small());
-        ui.radio_value(&mut self.choice.backend, "ollama".to_string(), "Local model with Ollama (no subscription, faster, a bit less accurate)");
+        ui.radio_value(&mut self.choice.backend, "ollama".to_string(), "Local model with Ollama (free, everything stays on your PC)");
+        ui.radio_value(&mut self.choice.backend, "claude".to_string(), "Claude (most accurate; your own API key or Claude Code)");
+        ui.label(egui::RichText::new("With Claude the chat messages are sent to Anthropic (USA) for rating; player names are replaced by \"Player 1\", \"Player 2\" first. Through Claude Code it uses your Claude subscription: Anthropic's rules for other apps may change, an API key is the safe way.").color(GREY).small());
         ui.add_enabled_ui(self.choice.backend == "claude", |ui| {
             ui.checkbox(&mut self.choice.fallback, "Use the local model when Claude is not available");
         });
@@ -153,8 +158,8 @@ impl Setup {
         if needs_local && !st.ollama_models.contains(&self.choice.ollama_model) {
             ui.label(egui::RichText::new("The local model is not installed yet: use \"Install local model\" above.").color(RED).small());
         }
-        if self.choice.backend == "claude" && !(st.claude_cli && st.claude_token) {
-            ui.label(egui::RichText::new("Claude is not ready yet: use \"Set up Claude\" above (needs a Claude subscription).").color(RED).small());
+        if self.choice.backend == "claude" && !st.claude_ready {
+            ui.label(egui::RichText::new("Claude is not ready yet: enter an API key or use \"Set up Claude\" above.").color(RED).small());
         }
     }
 
@@ -165,9 +170,9 @@ impl Setup {
         if !p.running {
             if let Some(job) = self.job.take() {
                 if matches!(p.result, Some(Ok(_))) {
-                    let claude_ready = job == Job::Claude || (st.claude_cli && st.claude_token);
+                    let claude_ready = job != Job::Local || st.claude_ready;
                     match job {
-                        Job::Claude => self.choice.backend = "claude".into(),
+                        Job::Claude | Job::ApiKey => self.choice.backend = "claude".into(),
                         Job::Local => {
                             self.choice.ollama_model = rater::PREFERRED_MODELS[0].to_string();
                             if claude_ready {
@@ -179,6 +184,9 @@ impl Setup {
                     }
                     self.choice_from_recommendation = false;
                 }
+                // The job may have stored an API key.
+                self.cfg = config::read();
+                self.api_key.clear();
                 *self.status.lock().unwrap() = None;
                 detect(&self.status, &self.cfg);
                 ui.ctx().request_repaint();
@@ -187,7 +195,7 @@ impl Setup {
             if !self.queue.is_empty() {
                 let next = self.queue.remove(0);
                 let done = match next {
-                    Job::Claude => st.claude_cli && st.claude_token,
+                    Job::Claude | Job::ApiKey => st.claude_ready,
                     Job::Local => st.ollama_models.iter().any(|m| m == rater::PREFERRED_MODELS[0]),
                 };
                 if !done {
@@ -200,7 +208,7 @@ impl Setup {
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.add_enabled_ui(!p.running, |ui| {
-                if !(st.claude_cli && st.claude_token) && ui.button("Set up Claude").on_hover_text("Installs Claude Code if needed and signs in with your Claude subscription in the browser.").clicked() {
+                if !st.claude_ready && ui.button("Set up Claude").on_hover_text("Installs Claude Code if needed and opens its sign-in, where you sign in with your Claude subscription yourself.").clicked() {
                     self.start(Job::Claude);
                 }
                 if !st.ollama_models.iter().any(|m| m == rater::PREFERRED_MODELS[0])
@@ -210,6 +218,25 @@ impl Setup {
                 }
             });
         });
+        if !st.claude_api_key {
+            ui.horizontal(|ui| {
+                ui.label("Claude API key:");
+                ui.add(egui::TextEdit::singleline(&mut self.api_key).password(true).hint_text("sk-ant-api...").desired_width(220.0));
+                ui.add_enabled_ui(!p.running && !self.api_key.trim().is_empty(), |ui| {
+                    if ui.button("Check and save").clicked() {
+                        self.start(Job::ApiKey);
+                    }
+                });
+            });
+            ui.horizontal(|ui| {
+                ui.label(egui::RichText::new("Pay per use, about 3 cents per game with Sonnet.").color(GREY).small());
+                ui.hyperlink_to(egui::RichText::new("Create a key").small(), "https://console.anthropic.com/settings/keys");
+            });
+        } else if ui.small_button("Remove API key").clicked() {
+            self.cfg = config::update(|c| c.anthropic_api_key.clear());
+            *self.status.lock().unwrap() = None;
+            detect(&self.status, &self.cfg);
+        }
         if p.running || p.result.is_some() {
             ui.add_space(4.0);
             egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -256,6 +283,10 @@ impl Setup {
         let (cfg, model) = (self.cfg.clone(), rater::PREFERRED_MODELS[0].to_string());
         match job {
             Job::Claude => install::start(&self.progress, move |p| install::setup_claude(p, &cfg.claude_path, &cfg.claude_model)),
+            Job::ApiKey => {
+                let key = self.api_key.clone();
+                install::start(&self.progress, move |p| install::setup_api_key(p, &key, &cfg.claude_model))
+            }
             Job::Local => install::start(&self.progress, move |p| install::setup_local(p, &cfg.ollama_url, &model)),
         }
     }

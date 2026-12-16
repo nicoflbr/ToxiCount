@@ -396,16 +396,16 @@ async function loadRating() {
   const recText = rec.backend === "claude" ? "Claude" + (rec.fallback ? ", local fallback " + rec.ollama_model : "") : "Local model " + rec.ollama_model;
   const same = rec.backend === c.backend && rec.fallback === c.fallback && rec.ollama_model === c.ollama_model;
   el.innerHTML = `
-    <p>${ok(st.claude_cli, "Claude Code installed")} · ${ok(st.claude_token, "Claude token set up")} · ${ok(st.ollama_running, "Ollama running")}${st.ollama_running ? ` (${st.ollama_models.length} models)` : ""}</p>
+    <p>${ok(st.claude_cli, "Claude Code installed")} · ${ok(st.claude_ready, st.claude_api_key ? "Claude API key set up" : "Claude Code signed in")} · ${ok(st.ollama_running, "Ollama running")}${st.ollama_running ? ` (${st.ollama_models.length} models)` : ""}</p>
     <p><b>Recommended:</b> ${esc(recText)} <span class="muted">${esc(st.reason)}</span>${same ? ' <span class="pos">(in use)</span>' : ' <a class="button" href="#" id="rating-rec">Use recommendation</a>'}</p>
     <p>
-      <label><input type="radio" name="backend" value="claude" ${c.backend === "claude" ? "checked" : ""}> Claude (subscription, most accurate)</label>
-      &nbsp; <label><input type="radio" name="backend" value="ollama" ${c.backend === "ollama" ? "checked" : ""}> Local model (Ollama, no subscription)</label>
+      <label><input type="radio" name="backend" value="claude" ${c.backend === "claude" ? "checked" : ""}> Claude (most accurate, API key or Claude Code)</label>
+      &nbsp; <label><input type="radio" name="backend" value="ollama" ${c.backend === "ollama" ? "checked" : ""}> Local model (Ollama, free, stays on your PC)</label>
     </p>
     <p><label><input type="checkbox" id="fallback" ${c.fallback ? "checked" : ""}> Use the local model when Claude is not available</label>
       &nbsp; Local model: <select id="model" class="name">${models.map(m => `<option ${m === c.ollama_model ? "selected" : ""}>${esc(m)}</option>`).join("")}</select>
       <a class="button" href="#" id="rating-save">Save</a> <span id="rating-msg" class="muted"></span></p>
-    <p class="muted" style="font-size:12px;margin:4px 0 0">With Claude the chat messages, with sender names, are sent to Anthropic (USA) for rating; the local model keeps everything on your PC. <a href="https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md" target="_blank">Privacy</a></p>`;
+    <p class="muted" style="font-size:12px;margin:4px 0 0">With Claude the chat messages are sent to Anthropic (USA) for rating, with player names replaced by placeholders; the local model keeps everything on your PC. <a href="https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md" target="_blank">Privacy</a></p>`;
   el.dataset.rec = JSON.stringify(rec);
 }
 

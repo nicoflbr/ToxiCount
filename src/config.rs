@@ -33,7 +33,10 @@ pub struct Config {
     /// Model used for rating.
     #[serde(alias = "claude_modell")]
     pub claude_model: String,
-    /// Who rates the messages: "claude" (Claude Code CLI, subscription) or "ollama" (local model).
+    /// The player's own Anthropic API key, encrypted for this Windows user ("dpapi:..."). Empty:
+    /// Claude runs through the player's own sign-in in the Claude Code CLI.
+    pub anthropic_api_key: String,
+    /// Who rates the messages: "ollama" (local model) or "claude" (API key or Claude Code CLI).
     pub rating_backend: String,
     /// When Claude is not available (no token, error, timeout), rate with the local Ollama model instead.
     pub rating_fallback: bool,
@@ -81,7 +84,8 @@ impl Default for Config {
             league_folder: String::new(),
             claude_path: String::new(),
             claude_model: "sonnet".into(),
-            rating_backend: "claude".into(),
+            anthropic_api_key: String::new(),
+            rating_backend: "ollama".into(),
             rating_fallback: true,
             ollama_url: "http://127.0.0.1:11434".into(),
             ollama_model: "nicoflbr/toxicount-qwen4b".into(),

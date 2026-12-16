@@ -129,11 +129,7 @@ fn share_insults(games: &[Game]) {
     }
     // Only Claude decides what may be public, also when the local model rates.
     let cfg = crate::config::read();
-    let Some(cli) = crate::claude::find(&cfg.claude_path).filter(|p| p.is_file()) else { return };
-    if !crate::claude::has_token() {
-        return;
-    }
-    let backend = crate::rater::Backend::Claude { cli, model: cfg.claude_model.clone() };
+    let Some(backend) = crate::rater::Backend::claude(&cfg) else { return };
     let insults: Vec<crate::claude::Insult> =
         list.iter().map(|c| crate::claude::Insult { text: c.text.clone(), translation: c.translation.clone(), ally_all_chat: false }).collect();
     let adapter = crate::adapters::create("lol");

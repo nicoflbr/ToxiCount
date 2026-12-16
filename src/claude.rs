@@ -1,8 +1,9 @@
-//! Rating messages with the Claude Code CLI (runs on the Claude subscription).
-//!
-//! To run without an interactive login, the CLI needs a long-lived token: run
-//! `claude setup-token` once and store the token as the user environment variable
-//! `CLAUDE_CODE_OAUTH_TOKEN`.
+//! Rating messages with Claude, in one of two ways the player sets up themself:
+//! - their own Anthropic API key (Claude Console, billed per use), stored encrypted with
+//!   Windows DPAPI in config.json and sent only to api.anthropic.com;
+//! - their own sign-in in the official Claude Code CLI (`claude auth login`), which the CLI
+//!   keeps itself. ToxiCount never reads, stores or passes on Claude sign-in tokens: Anthropic
+//!   does not allow third-party apps to handle subscription credentials.
 
 use crate::store::Rating;
 use std::io::{Read, Write};
@@ -288,51 +289,110 @@ pub fn parse_originality(text: &str, count: usize) -> Result<Vec<Option<(u8, Opt
     Ok(out)
 }
 
-/// The long-lived token. Processes started from another program (a terminal, the watcher)
-/// may not have the user environment variable, so it is also read from `HKCU\Environment`.
-/// Only a found token is kept: the setup can add one while the program runs.
-static TOKEN: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-fn oauth_token() -> Option<String> {
-    let mut cached = TOKEN.lock().unwrap();
-    if cached.is_none() {
-        *cached = read_token();
+/// Whether the player is signed in to the Claude Code CLI (`claude auth status`).
+/// The CLI answers from its own credentials; ToxiCount does not look at them.
+pub fn cli_signed_in(cli: &PathBuf) -> bool {
+    let mut cmd = Command::new(cli);
+    cmd.args(["auth", "status", "--json"]).env_remove("ANTHROPIC_API_KEY").stdout(Stdio::piped()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
     }
-    cached.clone()
+    cmd.output()
+        .ok()
+        .and_then(|o| serde_json::from_slice::<serde_json::Value>(&o.stdout).ok())
+        .and_then(|v| v["loggedIn"].as_bool())
+        .unwrap_or(false)
 }
 
-/// Reads the token again on the next use (after the setup stored a new one).
-pub fn forget_token() {
-    *TOKEN.lock().unwrap() = None;
+// ---------------------------------------------------------------- API key
+
+/// Model id for the API from the short names used in config.json ("sonnet", "haiku", "opus");
+/// anything else is passed on as it is.
+pub fn api_model(name: &str) -> String {
+    match name.trim() {
+        "sonnet" | "" => "claude-sonnet-5-5".into(),
+        "haiku" => "claude-haiku-5-5".into(),
+        "opus" => "claude-opus-5-5".into(),
+        other => other.into(),
+    }
 }
 
-fn read_token() -> Option<String> {
-    (|| {
-            if let Ok(t) = std::env::var("CLAUDE_CODE_OAUTH_TOKEN") {
-                if !t.trim().is_empty() {
-                    return Some(t.trim().to_string());
-                }
-            }
-            let mut cmd = Command::new("reg");
-            cmd.args(["query", r"HKCU\Environment", "/v", "CLAUDE_CODE_OAUTH_TOKEN"]);
-            #[cfg(windows)]
-            {
-                use std::os::windows::process::CommandExt;
-                cmd.creation_flags(0x0800_0000);
-            }
-            let out = cmd.output().ok()?;
-            let text = String::from_utf8_lossy(&out.stdout);
-            text.lines()
-                .find(|l| l.contains("CLAUDE_CODE_OAUTH_TOKEN"))
-                .and_then(|l| l.split_whitespace().last())
-                .map(str::to_string)
-                .filter(|t| t.len() > 20)
-    })()
+const DPAPI_PREFIX: &str = "dpapi:";
+
+/// Encrypts the API key for the current Windows user (DPAPI), so config.json (often synced to
+/// OneDrive) does not hold it readable.
+pub fn protect_key(key: &str) -> Result<String, String> {
+    use base64::Engine;
+    let data = dpapi(key.trim().as_bytes(), true)?;
+    Ok(format!("{DPAPI_PREFIX}{}", base64::engine::general_purpose::STANDARD.encode(data)))
 }
 
-/// Whether the long-lived token for the CLI is set up.
-pub fn has_token() -> bool {
-    oauth_token().is_some()
+/// The API key from config.json, decrypted. `None` if none is set or it cannot be decrypted
+/// (config.json copied from another PC or user).
+pub fn api_key(stored: &str) -> Option<String> {
+    use base64::Engine;
+    let b64 = stored.trim().strip_prefix(DPAPI_PREFIX)?;
+    let data = base64::engine::general_purpose::STANDARD.decode(b64).ok()?;
+    String::from_utf8(dpapi(&data, false).ok()?).ok().filter(|k| !k.is_empty())
+}
+
+fn dpapi(input: &[u8], protect: bool) -> Result<Vec<u8>, String> {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::{LocalFree, HLOCAL};
+        use windows::Win32::Security::Cryptography::{CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB};
+        let blob_in = CRYPT_INTEGER_BLOB { cbData: input.len() as u32, pbData: input.as_ptr() as *mut u8 };
+        let mut out = CRYPT_INTEGER_BLOB::default();
+        let r = if protect {
+            CryptProtectData(&blob_in, windows::core::w!("ToxiCount API key"), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        } else {
+            CryptUnprotectData(&blob_in, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out)
+        };
+        r.map_err(|e| e.to_string())?;
+        let bytes = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        let _ = LocalFree(Some(HLOCAL(out.pbData as *mut _)));
+        Ok(bytes)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (input, protect);
+        Err("only on Windows".into())
+    }
+}
+
+/// Sends one prompt to the Claude API with the player's own key. Low effort: the rating is a
+/// short classification, and the answer is a JSON list.
+pub fn run_api(key: &str, model: &str, prompt: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "model": api_model(model),
+        "max_tokens": 8000,
+        "output_config": { "effort": "low" },
+        "messages": [{ "role": "user", "content": prompt }],
+    });
+    let r = crate::http::request(
+        "POST",
+        "https://api.anthropic.com/v1/messages",
+        &[("x-api-key", key), ("anthropic-version", "2026-10-21")],
+        Some(&body.to_string()),
+        Duration::from_secs(120),
+    )
+    .map_err(|e| format!("Claude API not reachable: {e}"))?;
+    let json: serde_json::Value = serde_json::from_slice(&r.body).map_err(|_| format!("Claude API: unexpected answer (HTTP {})", r.status))?;
+    if r.status != 200 {
+        let msg = json["error"]["message"].as_str().unwrap_or("unknown error");
+        return Err(match r.status {
+            401 => "Claude API key is not valid: enter it again in the ToxiCount setup".into(),
+            402 | 403 if msg.contains("credit") => "Claude API: no credit left on the Anthropic account".into(),
+            _ => format!("Claude API error {}: {msg}", r.status),
+        });
+    }
+    if json["stop_reason"] == "refusal" {
+        return Err("Claude declined to rate these messages".into());
+    }
+    let text: String = json["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "text").filter_map(|b| b["text"].as_str()).collect();
+    Ok(text)
 }
 
 /// Sends one prompt to the CLI and returns its answer. Usually takes a few seconds.
@@ -365,12 +425,6 @@ pub fn run(cli: &PathBuf, model: &str, prompt: &str) -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         cmd.creation_flags(CREATE_NO_WINDOW);
-    }
-    match oauth_token() {
-        Some(t) => {
-            cmd.env("CLAUDE_CODE_OAUTH_TOKEN", t);
-        }
-        None => return Err("Claude is not signed in: run toxicount.exe --setup and use Set up Claude".into()),
     }
     let mut child = cmd.spawn().map_err(|e| format!("cannot start CLI: {e}"))?;
     {
@@ -405,6 +459,10 @@ pub fn run(cli: &PathBuf, model: &str, prompt: &str) -> Result<String, String> {
     if !status.success() {
         let reason = if out.trim().is_empty() { err.trim() } else { out.trim() };
         let reason: String = reason.chars().take(300).collect();
+        let lower = reason.to_lowercase();
+        if lower.contains("log in") || lower.contains("login") || lower.contains("authenticat") || lower.contains("/login") {
+            return Err("Claude Code is not signed in: open the ToxiCount setup and use Set up Claude".into());
+        }
         return Err(format!("CLI error: {reason}"));
     }
     Ok(out)
@@ -481,6 +539,16 @@ mod tests {
         assert_eq!(parse_share_check("[{\"i\":0,\"ok\":true},{\"i\":2,\"ok\":\"yes\"}]", 3).unwrap(), [true, false, false]);
         let p = share_check_prompt(&GameInfo { name: "League of Legends", hints: "" }, &[Insult { text: "noob".into(), ..Default::default() }]);
         assert!(p.contains("public leaderboard") && p.ends_with("Insults:\n0 noob\n"));
+    }
+
+    #[test]
+    fn api_key_roundtrip() {
+        let stored = protect_key(" sk-ant-api03-test ").unwrap();
+        assert!(stored.starts_with("dpapi:") && !stored.contains("sk-ant"));
+        assert_eq!(api_key(&stored).as_deref(), Some("sk-ant-api03-test"));
+        assert_eq!(api_key(""), None);
+        assert_eq!(api_key("sk-ant-plain"), None);
+        assert_eq!(api_model("sonnet"), "claude-sonnet-5-5");
     }
 
     #[test]

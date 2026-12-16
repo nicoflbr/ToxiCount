@@ -1,5 +1,5 @@
-//! Rating backends: the Claude Code CLI (Claude subscription, default) or a local model
-//! through Ollama (no subscription needed, faster, less accurate; see README).
+//! Rating backends: a local model through Ollama (default, free, stays on the PC), or Claude,
+//! either with the player's own API key or through their own sign-in in the Claude Code CLI.
 //! Both get the same prompt and return the same JSON list, parsed by `claude::parse_response`.
 
 use crate::claude::{self, GameInfo, Input, Insult, Verdict};
@@ -10,6 +10,8 @@ use std::time::Duration;
 
 pub enum Backend {
     Claude { cli: PathBuf, model: String },
+    /// Claude API with the player's own key (decrypted from config.json).
+    ClaudeApi { key: String, model: String },
     Ollama { url: String, model: String },
 }
 
@@ -52,11 +54,8 @@ impl Backend {
     /// The backend from `rating_backend` in config.json ("claude" or "ollama").
     pub fn from_config(cfg: &Config) -> Result<Backend, String> {
         match cfg.rating_backend.trim().to_ascii_lowercase().as_str() {
-            "" | "claude" => match claude::find(&cfg.claude_path) {
-                Some(cli) => Ok(Backend::Claude { cli, model: cfg.claude_model.clone() }),
-                None => Err("Claude CLI not found (set claude_path in config.json)".into()),
-            },
-            "ollama" => Ok(Backend::Ollama {
+            "claude" => Backend::claude(cfg).ok_or_else(|| "Claude is not set up: open the ToxiCount setup (Set up Claude)".to_string()),
+            "" | "ollama" => Ok(Backend::Ollama {
                 url: cfg.ollama_url.trim_end_matches('/').to_string(),
                 model: cfg.ollama_model.clone(),
             }),
@@ -64,9 +63,18 @@ impl Backend {
         }
     }
 
+    /// Claude as the player set it up: their API key first, else the Claude Code CLI.
+    pub fn claude(cfg: &Config) -> Option<Backend> {
+        if let Some(key) = claude::api_key(&cfg.anthropic_api_key) {
+            return Some(Backend::ClaudeApi { key, model: cfg.claude_model.clone() });
+        }
+        claude::find(&cfg.claude_path).filter(|c| c.is_file()).map(|cli| Backend::Claude { cli, model: cfg.claude_model.clone() })
+    }
+
     pub fn label(&self) -> String {
         match self {
             Backend::Claude { cli, model } => format!("Claude CLI ({model}): {}", cli.display()),
+            Backend::ClaudeApi { model, .. } => format!("Claude API ({})", claude::api_model(model)),
             Backend::Ollama { url, model } => format!("Ollama ({model}) at {url}"),
         }
     }
@@ -74,7 +82,7 @@ impl Backend {
     /// Messages per request. Small local models stay more reliable with short lists.
     pub fn batch_size(&self) -> usize {
         match self {
-            Backend::Claude { .. } => 25,
+            Backend::Claude { .. } | Backend::ClaudeApi { .. } => 25,
             Backend::Ollama { .. } => 8,
         }
     }
@@ -83,7 +91,9 @@ impl Backend {
         if messages.is_empty() {
             return Ok(Vec::new());
         }
-        let answer = self.run(&claude::prompt(game, context, messages), schema())?;
+        // Other players' names stay on the PC: Claude sees "Player 1 (Zed)" instead.
+        let (context, messages) = if self.is_local() { (context.to_vec(), messages.to_vec()) } else { pseudonymize(context, messages) };
+        let answer = self.run(&claude::prompt(game, &context, &messages), schema())?;
         claude::parse_response(&answer, messages.len())
     }
 
@@ -111,6 +121,7 @@ impl Backend {
     fn run(&self, prompt: &str, format: serde_json::Value) -> Result<String, String> {
         match self {
             Backend::Claude { cli, model } => claude::run(cli, model, prompt),
+            Backend::ClaudeApi { key, model } => claude::run_api(key, model, prompt),
             Backend::Ollama { url, model } => {
                 let body = serde_json::json!({
                     "model": model,
@@ -140,11 +151,68 @@ impl Backend {
     /// Short reason for the overlay when rating fails.
     pub fn short_error(&self, e: &str) -> String {
         match self {
-            Backend::Claude { .. } if e.contains("authenticate") || e.contains("login") => "Claude is not signed in: open the ToxiCount setup (Set up Claude)".into(),
+            Backend::Claude { .. } if e.contains("authenticat") || e.contains("signed in") => "Claude Code is not signed in: open the ToxiCount setup (Set up Claude)".into(),
             Backend::Ollama { model, .. } if e.contains("not found") => format!("Ollama model {model} missing: ollama pull {model}"),
             _ => e.to_string(),
         }
     }
+}
+
+/// Replaces player names by "Player 1", "Player 2"... in senders and message texts, the same
+/// name always by the same placeholder. Champions stay: they are needed for the context.
+pub fn pseudonymize(context: &[Input], messages: &[Input]) -> (Vec<Input>, Vec<Input>) {
+    fn split(sender: &str) -> (&str, &str) {
+        match sender.rfind('(') {
+            Some(i) if i > 0 => (sender[..i].trim(), &sender[i..]),
+            _ => (sender.trim(), ""),
+        }
+    }
+    let mut names: Vec<String> = Vec::new();
+    for m in context.iter().chain(messages) {
+        let (name, _) = split(&m.sender);
+        if name.chars().count() >= 2 && !names.iter().any(|n| n.eq_ignore_ascii_case(name)) {
+            names.push(name.to_string());
+        }
+    }
+    // Longer names first, so "Kevin2" is not cut to "Player 1 2" by "Kevin".
+    let mut order: Vec<usize> = (0..names.len()).collect();
+    order.sort_by_key(|&i| std::cmp::Reverse(names[i].chars().count()));
+    let replace_in = |text: &str| -> String {
+        let mut out = text.to_string();
+        for &i in &order {
+            if names[i].chars().count() < 3 {
+                continue;
+            }
+            out = replace_ci(&out, &names[i], &format!("Player {}", i + 1));
+        }
+        out
+    };
+    let map = |m: &Input| -> Input {
+        let (name, champ) = split(&m.sender);
+        let sender = match names.iter().position(|n| n.eq_ignore_ascii_case(name)) {
+            Some(i) if champ.is_empty() => format!("Player {}", i + 1),
+            Some(i) => format!("Player {} {champ}", i + 1),
+            None => m.sender.clone(),
+        };
+        Input { sender, text: replace_in(&m.text), ..m.clone() }
+    };
+    (context.iter().map(map).collect(), messages.iter().map(map).collect())
+}
+
+/// Case-insensitive replacement of every occurrence of `from` (ASCII case folding, which keeps
+/// byte positions).
+fn replace_ci(text: &str, from: &str, to: &str) -> String {
+    let lower = text.to_ascii_lowercase();
+    let needle = from.to_ascii_lowercase();
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for (at, _) in lower.match_indices(&needle) {
+        out.push_str(&text[last..at]);
+        out.push_str(to);
+        last = at + needle.len();
+    }
+    out.push_str(&text[last..]);
+    out
 }
 
 /// Local models in order of preference: our fine-tuned model first (published on ollama.com,
@@ -179,7 +247,9 @@ impl Choice {
 #[derive(Clone, Debug, Serialize)]
 pub struct Status {
     pub claude_cli: bool,
-    pub claude_token: bool,
+    /// Claude is usable: an API key is stored or the Claude Code CLI is signed in.
+    pub claude_ready: bool,
+    pub claude_api_key: bool,
     pub ollama_running: bool,
     pub ollama_models: Vec<String>,
     pub recommended: Choice,
@@ -195,30 +265,32 @@ pub fn ollama_models(url: &str) -> Option<Vec<String>> {
 
 pub fn detect(cfg: &Config) -> Status {
     let claude_cli = claude::find(&cfg.claude_path).map(|p| p.is_file()).unwrap_or(false);
-    let claude_token = claude::has_token();
+    let claude_api_key = claude::api_key(&cfg.anthropic_api_key).is_some();
+    let claude_ready = claude_api_key || (claude_cli && claude::find(&cfg.claude_path).map(|c| claude::cli_signed_in(&c)).unwrap_or(false));
     let models = ollama_models(&cfg.ollama_url);
     let ollama_running = models.is_some();
     let ollama_models = models.unwrap_or_default();
     let best_local = PREFERRED_MODELS.iter().find(|m| ollama_models.iter().any(|x| x == *m)).map(|m| m.to_string());
-    let claude_ok = claude_cli && claude_token;
+    let claude_ok = claude_ready;
     let model = best_local.clone().unwrap_or_else(|| cfg.ollama_model.clone());
     let (backend, fallback, reason) = match (claude_ok, &best_local) {
         (true, Some(m)) => ("claude", true, format!("Claude rates best; {m} steps in when Claude is not available.")),
         (true, None) => ("claude", false, "Claude rates best. Install the local model too to keep rating when Claude is not available.".to_string()),
-        (false, Some(m)) => ("ollama", false, format!("No Claude subscription set up: {m} rates locally.")),
+        (false, Some(m)) => ("ollama", false, format!("Claude is not set up: {m} rates locally.")),
         (false, None) => (
-            "claude",
+            "ollama",
             false,
             if claude_cli {
-                "Claude Code is installed but not signed in yet: use Set up Claude, or install the local model.".to_string()
+                "Nothing rates yet: install the local model (free, needs a graphics card), or sign in to Claude Code with Set up Claude.".to_string()
             } else {
-                "Nothing set up yet: use Set up Claude (needs a Claude subscription) or Install local model (needs a graphics card).".to_string()
+                "Nothing set up yet: install the local model (free, needs a graphics card), or set up Claude with your own API key.".to_string()
             },
         ),
     };
     Status {
         claude_cli,
-        claude_token,
+        claude_ready,
+        claude_api_key,
         ollama_running,
         ollama_models,
         recommended: Choice { backend: backend.into(), fallback, ollama_model: model },
@@ -247,6 +319,17 @@ impl Rater {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_stay_local() {
+        let i = |sender: &str, text: &str| Input { sender: sender.into(), text: text.into(), ..Default::default() };
+        let (ctx, msgs) = pseudonymize(&[i("Kevin (Ahri)", "hi")], &[i("Tom Lee (Zed)", "kevin you are trash"), i("Kevin (Ahri)", "report Tom Lee"), i("", "gg")]);
+        assert_eq!(ctx[0].sender, "Player 1 (Ahri)");
+        assert_eq!(msgs[0].sender, "Player 2 (Zed)");
+        assert_eq!(msgs[0].text, "Player 1 you are trash");
+        assert_eq!(msgs[1].text, "report Player 2");
+        assert_eq!(msgs[2].sender, "");
+    }
 
     #[test]
     fn fallback_only_for_claude() {
