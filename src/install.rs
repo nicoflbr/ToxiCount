@@ -104,6 +104,7 @@ pub fn setup_claude(p: &Shared, configured_cli: &str, model: &str) -> Result<Str
         None => {
             step(p, "Installing Claude Code (official installer from claude.ai)...");
             install_claude_code(p)?;
+            Installed::update(|i| i.claude_code = true);
             // A configured path that does not exist is ignored now.
             claude::find("").filter(|c| c.is_file()).ok_or("Claude Code was installed, but claude.exe was not found")?
         }
@@ -112,6 +113,7 @@ pub fn setup_claude(p: &Shared, configured_cli: &str, model: &str) -> Result<Str
         step(p, "Signing in to Claude: log in in the browser window that opens...");
         let token = sign_in(p, &cli)?;
         save_token(&token)?;
+        Installed::update(|i| i.token = Some(fingerprint(&token)));
     }
     step(p, "Testing a rating with Claude...");
     let answer = claude::run(&cli, model, "Reply with only the word OK.").map_err(|e| format!("Claude does not answer yet: {e}"))?;
@@ -317,6 +319,203 @@ fn set_user_env(name: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Removes a user environment variable and tells Windows about it.
+fn remove_user_env(name: &str) {
+    let _ = hidden(Command::new("reg").args(["delete", r"HKCU\Environment", "/v", name, "/f"])).output();
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::HSTRING;
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+        let env = HSTRING::from("Environment");
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(0), LPARAM(env.as_ptr() as isize), SMTO_ABORTIFHUNG, 3000, None);
+    }
+}
+
+fn user_env(name: &str) -> Option<String> {
+    let out = hidden(Command::new("reg").args(["query", r"HKCU\Environment", "/v", name])).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines().find(|l| l.contains(name)).and_then(|l| l.split_whitespace().last()).map(str::to_string)
+}
+
+/// Stable, non-reversible fingerprint (FNV-1a), to recognize the token without storing it.
+fn fingerprint(s: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+// ---------------------------------------------------------------- What the setup installed
+
+/// What ToxiCount's setup installed itself (`installed.json` in the data folder). Only this is
+/// offered for removal when ToxiCount is uninstalled; what was there before stays.
+#[derive(serde::Serialize, serde::Deserialize, Default, Debug, PartialEq)]
+pub struct Installed {
+    #[serde(default)]
+    pub claude_code: bool,
+    /// Fingerprint of the token the setup stored.
+    #[serde(default)]
+    pub token: Option<String>,
+    #[serde(default)]
+    pub ollama: bool,
+    #[serde(default)]
+    pub models: Vec<String>,
+}
+
+impl Installed {
+    fn path() -> PathBuf {
+        crate::config::data_dir().join("installed.json")
+    }
+
+    pub fn load() -> Installed {
+        std::fs::read(Self::path()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    fn update(f: impl FnOnce(&mut Installed)) {
+        let mut i = Self::load();
+        f(&mut i);
+        if let Ok(text) = serde_json::to_string_pretty(&i) {
+            let _ = std::fs::create_dir_all(crate::config::data_dir());
+            let _ = std::fs::write(Self::path(), text);
+        }
+    }
+}
+
+fn home() -> PathBuf {
+    PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default())
+}
+
+/// Folder in which Claude Code kept transcripts of ToxiCount's rating calls (before
+/// `--no-session-persistence`): the working folder with every other character as "-".
+fn transcripts_dir() -> PathBuf {
+    let name: String = claude::workdir().to_string_lossy().chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    home().join(".claude").join("projects").join(name)
+}
+
+/// What `remove_extras` would remove, one line each (for the uninstaller).
+pub fn extras_summary() -> Vec<String> {
+    let i = Installed::load();
+    let mut out = Vec::new();
+    if !i.models.is_empty() && !i.ollama {
+        out.push(format!("Local model {}", i.models.join(", ")));
+    }
+    if i.ollama && ollama_exe().is_some() {
+        out.push("Ollama, with all its models".to_string());
+    }
+    if i.claude_code && home().join(".local").join("bin").join("claude.exe").is_file() {
+        out.push("Claude Code, with its settings".to_string());
+    }
+    if let Some(fp) = &i.token {
+        if user_env("CLAUDE_CODE_OAUTH_TOKEN").map(|v| fingerprint(&v) == *fp).unwrap_or(false) {
+            out.push("Claude sign-in token (CLAUDE_CODE_OAUTH_TOKEN)".to_string());
+        }
+    }
+    if !i.claude_code && transcripts_dir().is_dir() {
+        out.push("Old Claude transcripts of ToxiCount ratings".to_string());
+    }
+    out
+}
+
+/// Removes what the setup installed (see `Installed`) and the old transcripts. Returns what was
+/// done, one line each; failures are reported, the rest goes on.
+pub fn remove_extras(ollama_url: &str) -> Vec<String> {
+    let i = Installed::load();
+    let mut done = Vec::new();
+    let mut note = |r: Result<String, String>| done.push(match r {
+        Ok(m) => m,
+        Err(e) => format!("FAILED: {e}"),
+    });
+    if !i.models.is_empty() && !i.ollama {
+        // Ollama stays: remove only the model (needs the server).
+        if let Some(exe) = ollama_exe() {
+            if !server_up(ollama_url) {
+                start_ollama(&exe);
+                let start = Instant::now();
+                while !server_up(ollama_url) && start.elapsed() < Duration::from_secs(30) {
+                    std::thread::sleep(Duration::from_secs(1));
+                }
+            }
+            for m in &i.models {
+                let ok = hidden(Command::new(&exe).args(["rm", m])).output().map(|o| o.status.success()).unwrap_or(false);
+                note(if ok { Ok(format!("Removed model {m}")) } else { Err(format!("could not remove model {m}")) });
+            }
+        }
+    }
+    if i.ollama {
+        note(remove_ollama());
+    }
+    if i.claude_code {
+        note(remove_claude_code());
+    } else if transcripts_dir().is_dir() {
+        note(std::fs::remove_dir_all(transcripts_dir()).map(|_| "Removed old Claude transcripts".to_string()).map_err(|e| format!("transcripts: {e}")));
+    }
+    if let Some(fp) = &i.token {
+        if user_env("CLAUDE_CODE_OAUTH_TOKEN").map(|v| fingerprint(&v) == *fp).unwrap_or(false) {
+            remove_user_env("CLAUDE_CODE_OAUTH_TOKEN");
+            note(Ok("Removed the Claude token".into()));
+        }
+    }
+    let _ = std::fs::remove_file(Installed::path());
+    for l in &done {
+        crate::config::log(&format!("Uninstall: {l}"));
+    }
+    done
+}
+
+fn remove_ollama() -> Result<String, String> {
+    let exe = ollama_exe().ok_or("Ollama is already gone")?;
+    let dir = exe.parent().ok_or("no folder")?.to_path_buf();
+    // Only processes started from this Ollama folder.
+    let script = "Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($env:TC_DIR + '\\', 'OrdinalIgnoreCase') } | Stop-Process -Force";
+    let _ = hidden(Command::new("powershell.exe").args(["-NoProfile", "-Command", script]).env("TC_DIR", &dir)).output();
+    std::thread::sleep(Duration::from_secs(1));
+    let uninstaller = dir.join("unins000.exe");
+    if !uninstaller.is_file() {
+        return Err(format!("Ollama uninstaller not found in {}", dir.display()));
+    }
+    let ok = hidden(Command::new(&uninstaller).args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]))
+        .status()
+        .map(|s| s.success())
+        .map_err(|e| format!("cannot start the Ollama uninstaller: {e}"))?;
+    if !ok {
+        return Err("the Ollama uninstaller failed".into());
+    }
+    // Models and keys; installed by ToxiCount, so nobody else's.
+    let _ = std::fs::remove_dir_all(home().join(".ollama"));
+    Ok("Removed Ollama and its models".into())
+}
+
+fn remove_claude_code() -> Result<String, String> {
+    let h = home();
+    let bin = h.join(".local").join("bin").join("claude.exe");
+    // No taskkill: other claude.exe (the desktop app, a terminal session) must keep running.
+    let mut failed = Vec::new();
+    if bin.exists() {
+        if let Err(e) = std::fs::remove_file(&bin) {
+            failed.push(format!("{}: {e}", bin.display()));
+        }
+    }
+    for d in [h.join(".local").join("share").join("claude"), h.join(".local").join("state").join("claude"), h.join(".cache").join("claude"), h.join(".claude")] {
+        if d.exists() {
+            if let Err(e) = std::fs::remove_dir_all(&d) {
+                failed.push(format!("{}: {e}", d.display()));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(h.join(".claude.json"));
+    // Empty folders the installer created (remove_dir only removes empty ones).
+    for d in [h.join(".local").join("bin"), h.join(".local").join("share"), h.join(".local").join("state"), h.join(".local"), h.join(".cache")] {
+        let _ = std::fs::remove_dir(d);
+    }
+    if failed.is_empty() {
+        Ok("Removed Claude Code".into())
+    } else {
+        Err(format!("Claude Code partly removed: {}", failed.join("; ")))
+    }
+}
+
 // ---------------------------------------------------------------- Ollama
 
 const OLLAMA_SETUP_URL: &str = "https://ollama.com/download/OllamaSetup.exe";
@@ -334,6 +533,7 @@ pub fn setup_local(p: &Shared, ollama_url: &str, model: &str) -> Result<String, 
             Some(e) => e,
             None => {
                 install_ollama(p)?;
+                Installed::update(|i| i.ollama = true);
                 ollama_exe().ok_or("Ollama was installed, but ollama.exe was not found")?
             }
         };
@@ -348,8 +548,16 @@ pub fn setup_local(p: &Shared, ollama_url: &str, model: &str) -> Result<String, 
         }
     }
     let exe = ollama_exe().ok_or("ollama.exe not found")?;
+    let had_model = crate::rater::ollama_models(ollama_url).unwrap_or_default().iter().any(|m| m == model.trim_end_matches(":latest"));
     step(p, &format!("Downloading the model {model}{}...", if model == crate::rater::PREFERRED_MODELS[0] { " (about 5 GB)" } else { "" }));
     pull(p, &exe, model)?;
+    if !had_model {
+        Installed::update(|i| {
+            if !i.models.iter().any(|m| m == model) {
+                i.models.push(model.to_string());
+            }
+        });
+    }
     Ok(format!("Local model {model} is ready"))
 }
 
@@ -588,12 +796,16 @@ mod tests {
     }
 
     #[test]
-    fn user_env() {
+    fn user_env_roundtrip() {
         let name = format!("TOXICOUNT_TEST_{}", std::process::id());
-        set_user_env(&name, "value 1").unwrap();
-        let out = Command::new("reg").args(["query", r"HKCU\Environment", "/v", &name]).output().unwrap();
-        let _ = Command::new("reg").args(["delete", r"HKCU\Environment", "/v", &name, "/f"]).output();
-        assert!(String::from_utf8_lossy(&out.stdout).contains("REG_SZ    value 1"));
+        set_user_env(&name, "value1").unwrap();
+        let read = user_env(&name);
+        remove_user_env(&name);
+        assert_eq!(read.as_deref(), Some("value1"));
+        assert_eq!(user_env(&name), None);
+        assert_eq!(fingerprint("abc"), fingerprint("abc"));
+        assert_ne!(fingerprint("abc"), fingerprint("abd"));
+        assert_eq!(fingerprint(""), "cbf29ce484222325");
     }
 
     #[test]

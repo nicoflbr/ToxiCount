@@ -39,31 +39,20 @@ CloseApplications=no
 
 [Languages]
 Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "de"; MessagesFile: "compiler:Languages\German.isl"
 
 [CustomMessages]
 en.StartSetup=ToxiCount setup (rating, leaderboard, autostart)
-de.StartSetup=ToxiCount Einrichtung (Bewertung, Rangliste, Autostart)
 en.StartStats=ToxiCount statistics
-de.StartStats=ToxiCount Statistik
 en.LaunchNow=Start ToxiCount now
-de.LaunchNow=ToxiCount jetzt starten
 en.RatingCaption=Rating the chat messages
-de.RatingCaption=Bewertung der Chatnachrichten
 en.RatingDescription=What should the setup prepare? It runs after the installation, with progress.
-de.RatingDescription=Was soll die Einrichtung vorbereiten? Sie läuft nach der Installation, mit Fortschritt.
 en.RatingSub=ToxiCount rates the messages with Claude (most accurate, needs a Claude subscription) or with a local model on your graphics card. You can change this later in the ToxiCount setup.
-de.RatingSub=ToxiCount bewertet die Nachrichten mit Claude (am genauesten, braucht ein Claude-Abo) oder mit einem lokalen Modell auf deiner Grafikkarte. Das lässt sich später in der ToxiCount-Einrichtung ändern.
 en.SetupClaude=Set up Claude: install Claude Code if needed and sign in in the browser
-de.SetupClaude=Claude einrichten: Claude Code bei Bedarf installieren und im Browser anmelden
 en.SetupLocal=Set up the local model: Ollama and up to 7 GB download (needs a graphics card with 6 GB video memory)
-de.SetupLocal=Lokales Modell einrichten: Ollama und bis zu 7 GB Download (braucht eine Grafikkarte mit 6 GB Videospeicher)
 en.AlreadyReady= (already signed in)
-de.AlreadyReady= (schon angemeldet)
 en.AskLeave=You take part in the ToxiCount world leaderboard.%n%nAlso delete your entry and all your data there?
-de.AskLeave=Du nimmst an der ToxiCount-Weltrangliste teil.%n%nDeinen Eintrag und alle deine Daten dort auch löschen?
+en.AskExtras=The ToxiCount setup installed these programs and data:%n%n%1%n%nRemove them too? Anything that was there before ToxiCount stays.
 en.AskData=Also delete your statistics, games, images and settings?%n%nFolder: %1%n%nChoose No to keep them, for example for a later reinstall.
-de.AskData=Auch deine Statistik, Spiele, Bilder und Einstellungen löschen?%n%nOrdner: %1%n%nWähle Nein, um sie zu behalten, zum Beispiel für eine spätere Neuinstallation.
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
@@ -181,6 +170,26 @@ begin
     and (Pos('"registered": true', String(Text)) > 0);
 end;
 
+{ Claude Code, token, Ollama and model that the setup installed, plus old Claude transcripts of
+  the ratings: the program lists them (only what is still there) and removes them on request. }
+procedure RemoveExtras();
+var
+  Code: Integer;
+  ListFile: String;
+  List: AnsiString;
+  Items: String;
+begin
+  ListFile := ExpandConstant('{tmp}\toxicount-extras.txt');
+  if not Exec(AppPath(), '--extras-summary "' + ListFile + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) then
+    Exit;
+  if not LoadStringFromFile(ListFile, List) or (Trim(String(List)) = '') then
+    Exit;
+  Items := '- ' + Trim(UTF8Decode(List));
+  StringChangeEx(Items, #10, #13#10 + '- ', True);
+  if MsgBox(FmtMessage(CustomMessage('AskExtras'), [Items]), mbConfirmation, MB_YESNO) = IDYES then
+    Exec(AppPath(), '--remove-extras', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Code: Integer;
@@ -194,6 +203,8 @@ begin
     if JoinedLeaderboard() and not UninstallSilent() then
       if MsgBox(CustomMessage('AskLeave'), mbConfirmation, MB_YESNO) = IDYES then
         Exec(AppPath(), '--leaderboard-leave', '', SW_HIDE, ewWaitUntilTerminated, Code);
+    if not UninstallSilent() then
+      RemoveExtras();
   end;
   if CurUninstallStep = usPostUninstall then
   begin

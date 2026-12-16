@@ -19,7 +19,7 @@ Counts positive, negative and toxic chat messages in League of Legends: live as 
 
 Requirements: Windows 10/11 (64 bit), Microsoft Edge (for the image export), and either a Claude subscription or a graphics card for the local model. Everything else is installed by the setup.
 
-**Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*, *Uninstall*. It also removes the autostart, offers to delete your world leaderboard entry and asks whether to keep your statistics and settings (`Documents\ToxiCount`).
+**Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*, *Uninstall*. It also removes the autostart, offers to delete your world leaderboard entry and asks whether to keep your statistics and settings (`Documents\ToxiCount`). If the ToxiCount setup installed Claude Code, the Claude token, Ollama or the local model, it lists them and offers to remove them too; what was there before ToxiCount stays (the setup records what it installed in `Documents\ToxiCount\installed.json`). Ratings no longer leave Claude transcripts on disk (`--no-session-persistence`); transcripts from older versions are offered for removal as well.
 
 Without installer: the zip `toxicount-<version>-windows-x64.zip` contains just `toxicount.exe`; unzip it anywhere and start it.
 

@@ -219,6 +219,23 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             out += &format!("Autostart entry removed: {}\n", if remove_autostart() { "ok" } else { "not found" });
         }
         // Used by the uninstaller: deletes the player's data from the world leaderboard.
+        // For the uninstaller: what the setup installed (--extras-summary <file>), and removing it.
+        "--extras-summary" => {
+            let text = install::extras_summary().join("\n");
+            match std::env::args().nth(2) {
+                Some(file) => {
+                    let _ = std::fs::write(file, text);
+                }
+                None => println!("{text}"),
+            }
+            return;
+        }
+        "--remove-extras" => {
+            for l in install::remove_extras(&cfg.ollama_url) {
+                println!("{l}");
+            }
+            return;
+        }
         "--leaderboard-leave" => {
             leaderboard::init(&cfg.leaderboard_url);
             match leaderboard::leave() {
@@ -364,7 +381,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => out += "Unknown mode. Available: --setup, --setup-run, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --leaderboard-leave, --watch\n",
+        _ => out += "Unknown mode. Available: --setup, --setup-run, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --leaderboard-leave, --extras-summary, --remove-extras, --watch\n",
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);

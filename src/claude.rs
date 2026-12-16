@@ -336,9 +336,13 @@ pub fn has_token() -> bool {
 }
 
 /// Sends one prompt to the CLI and returns its answer. Usually takes a few seconds.
+/// Own empty working folder of the CLI calls, so no project files (CLAUDE.md) are loaded.
+pub fn workdir() -> PathBuf {
+    std::env::temp_dir().join("toxicount")
+}
+
 pub fn run(cli: &PathBuf, model: &str, prompt: &str) -> Result<String, String> {
-    // Own empty working folder, so no project files (CLAUDE.md) are loaded.
-    let workdir = std::env::temp_dir().join("toxicount");
+    let workdir = workdir();
     let _ = std::fs::create_dir_all(&workdir);
 
     let mut cmd = Command::new(cli);
@@ -346,6 +350,8 @@ pub fn run(cli: &PathBuf, model: &str, prompt: &str) -> Result<String, String> {
     // settings (hooks, permissions), so injected instructions cannot run anything.
     cmd.args(["-p", "--model", model, "--output-format", "text", "--max-turns", "1"])
         .args(["--tools", "", "--strict-mcp-config", "--setting-sources", ""])
+        // No transcripts of other players' chat messages on disk.
+        .arg("--no-session-persistence")
         .current_dir(&workdir)
         // Variables of a parent Claude session must not change how the CLI signs in.
         .env_remove("CLAUDECODE")
