@@ -302,7 +302,7 @@ function message(m, g) {
   let fix = "";
   if (!m.own && m.rating && g) {
     const now = ratingName(m.rating, m.toxic);
-    fix = `<span class="fix">` + [["positive", "+"], ["neutral", "="], ["negative", "\u2212"], ["toxic", "tox"]].map(([k, label]) =>
+    fix = `<span class="fix">` + [["positive", "+"], ["neutral", "="], ["negative", "\u2212"], ["toxic", "tox"], ["ping", "ping"]].map(([k, label]) =>
       `<button data-fix="${k}" data-game="${esc(g.id)}" data-uid="${m.uid}" class="${k === now ? "on" : ""}" title="Mark as ${k}">${label}</button>`).join("") + `</span>`;
   }
   return `<div class="message ${cls}">${fix}<div class="head">${clock(m.time_ms)} · ${sourceText[m.source] || m.source}${m.sender ? " · " + esc(m.sender) : ""} · ${state}</div>${esc(m.text)}${m.translation ? `<div class="muted">EN: ${esc(m.translation)}</div>` : ""}</div>`;

@@ -365,10 +365,10 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             tracker.reset();
         }
         let Some(a) = adapter.as_deref() else { continue };
-        let lines = match reader.read_raw(&adapters::chat_region(&cfg, a)) {
+        let (lines, filtered) = match reader.read_raw(&adapters::chat_region(&cfg, a)) {
             Ok(raw) => {
                 error_logged = false;
-                a.parse_chat(&raw)
+                (a.parse_chat(&raw), a.filtered_senders(&raw))
             }
             Err(e) => {
                 if !error_logged {
@@ -384,7 +384,12 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         let own_name = s.own_name.clone();
         let players = s.players.clone();
         let Some(game) = s.current.as_mut() else { continue };
+        let now = chrono::Local::now().timestamp_millis();
+        let mut added = add_filtered(game, &filtered, &own_name, &players, now);
         if lines.is_empty() {
+            if added {
+                game.save();
+            }
             continue;
         }
         let index: Vec<usize> =
@@ -394,7 +399,6 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             .map(|&i| &game.messages[i])
             .map(|m| ocr::Known { sender: m.sender.clone(), text: m.text.clone(), time_ms: m.time_ms })
             .collect();
-        let now = chrono::Local::now().timestamp_millis();
         let update = tracker.step(&known, &lines, &own_name, now);
         // Take over more complete readings and have them rated again.
         let corrected = !update.improved.is_empty();
@@ -409,19 +413,24 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             m.originality_local = false;
             m.corrected = None;
         }
-        let mut added = false;
         for line in update.new {
             let text = line.text.clone();
-            let key = format!("ocr|{}|{}", line.timestamp, ocr::normalize(&format!("{}{}", line.sender, text)));
             let own = ocr::is_own_sender(&line.sender, &own_name);
+            // A champion that is in nobody's team: a misread line ("po]ÄrM-3 (V]adjrnjr): Sion"),
+            // the clean reading follows in one of the next captures.
+            if !own && !champion_possible(&line.sender, &players) {
+                continue;
+            }
+            let key = format!("ocr|{}|{}", line.timestamp, ocr::normalize(&format!("{}{}", line.sender, text)));
             game.add(key, now, "ingame", line.sender.clone(), text.clone(), own);
             added = true;
             if let Some(m) = game.messages.last_mut() {
                 m.channel = line.channel.clone();
                 m.team = team_of(&line.sender, &players).to_string();
             }
-            // Obvious pings need no rating by Claude.
-            if a.is_ping(&text) {
+            // Obvious pings need no rating by Claude. Pings have no channel and often start with
+            // a champion of the match, also when the rest is misread ("Yone us [censored] Fkßh").
+            if a.is_ping(&text) || (line.channel.is_empty() && starts_like_ping(&text, &players)) {
                 if let Some(m) = game.messages.last_mut() {
                     m.rating = Some(Rating::Ping);
                 }
@@ -448,6 +457,69 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
             game.save();
         }
     }
+}
+
+/// Key for comparing champion names: folded letters, only letters and digits.
+fn champion_key(s: &str) -> String {
+    ocr::fold(&ocr::normalize(s)).chars().filter(|c| c.is_alphanumeric()).collect()
+}
+
+/// Whether the champion in a sender can be one of the match. True when the teams or the
+/// champion are unknown; false only for a champion that resembles nobody's.
+pub(crate) fn champion_possible(sender: &str, players: &[adapters::Player]) -> bool {
+    let champ = champion_key(&ocr::sender_champion(sender));
+    players.is_empty() || champ.len() < 3 || players.iter().any(|p| ocr::similarity(&champion_key(&p.character), &champ) >= 0.6)
+}
+
+/// A short line without channel that starts with a champion of the match: an alt-click ping
+/// ("Nautilus Hexflash", "Yone us [censored] Fkßh"), not chat about that champion ("yone you suck").
+pub(crate) fn starts_like_ping(text: &str, players: &[adapters::Player]) -> bool {
+    let t = text.replace(ocr::CENSORED, " ");
+    let words: Vec<&str> = t.split_whitespace().collect();
+    if words.is_empty() || words.len() > 3 {
+        return false;
+    }
+    const CHAT: &[&str] = &["you", "u", "ur", "your", "is", "pls", "please", "go", "gank", "no", "why", "stop", "so", "and"];
+    if words.get(1).is_some_and(|w| CHAT.contains(&w.to_lowercase().as_str())) {
+        return false;
+    }
+    let first = champion_key(words[0]);
+    let two = champion_key(&words[..words.len().min(2)].join(""));
+    players.iter().map(|p| champion_key(&p.character)).any(|c| c.len() >= 3 && (c == first || c == two))
+}
+
+/// Adds the messages the game hid and reported as zero-tolerance language, once per player and
+/// game (the player is muted afterwards). The sender is taken from earlier chat lines of that
+/// player, so the champion and team are known. Returns whether anything was added.
+fn add_filtered(game: &mut Game, names: &[String], own_name: &str, players: &[adapters::Player], now: i64) -> bool {
+    let mut added = false;
+    for name in names {
+        let n = ocr::fold(&ocr::normalize(name));
+        if n.chars().count() < 3 {
+            continue;
+        }
+        let same = |s: &str| {
+            let k = ocr::fold(&ocr::sender_name(s));
+            k == n || ocr::similarity(&k, &n) >= 0.75
+        };
+        let sender = game.messages.iter().rev().filter(|m| m.source == "ingame").map(|m| m.sender.clone()).find(|s| same(s)).unwrap_or_else(|| name.trim().to_string());
+        let key = format!("ocr|filtered|{}", ocr::fold(&ocr::sender_name(&sender)));
+        if game.has_key(&key) {
+            continue;
+        }
+        let own = ocr::is_own_sender(&sender, own_name);
+        game.add(key, now, "ingame", sender.clone(), store::FILTERED_TEXT.into(), own);
+        if let Some(m) = game.messages.last_mut() {
+            m.team = team_of(&sender, players).to_string();
+            m.rating = Some(Rating::Negative);
+            m.toxic = !own;
+            // No text: nothing to score for originality.
+            m.originality = Some(0);
+        }
+        log(&format!("Message hidden by the game for zero-tolerance language: {}", if own { "own" } else { "counted as toxic" }));
+        added = true;
+    }
+    added
 }
 
 /// "ally" or "enemy" for a chat sender like "ScoobySniffer (Cassiopeia)", by the champion in
@@ -484,6 +556,47 @@ mod team_tests {
         assert_eq!(super::team_of("r)", &players), "");
         assert_eq!(super::team_of("Someone (Zed)", &players), "");
         assert_eq!(super::team_of("ScoobySniffer (Cassiopeia)", &[]), "");
+    }
+
+    /// Lines from the game on 2026-12-15.
+    #[test]
+    fn misread_lines_and_pings() {
+        let p = |c: &str, ally: bool| Player { character: c.into(), ally };
+        let players = [p("Vladimir", true), p("Malphite", true), p("Yone", false), p("Nautilus", false), p("Miss Fortune", false)];
+        // Unreadable champions are dropped, slightly misread or unknown ones kept.
+        assert!(!super::champion_possible("po]ÄrM-3 (V]adjrnjr)", &players));
+        assert!(!super::champion_possible("• • rn Scayerper] 993 (Pla]phjce)", &players));
+        assert!(super::champion_possible("Apoltanis (Vladimlr)", &players));
+        assert!(super::champion_possible("Scavenger 1995 (Malphite)", &players));
+        assert!(super::champion_possible("x (Zed)", &[]));
+        assert!(super::champion_possible("[Team] Name", &players));
+        // Pings without channel.
+        for t in ["Yone us [censored] Fkßh", "Nautilus Hexflash", "Miss Fortune Bullet", "yone"] {
+            assert!(super::starts_like_ping(t, &players), "{t}");
+        }
+        for t in ["yone you suck", "nautilus is so bad here", "gj", "ty", "Zed Flash"] {
+            assert!(!super::starts_like_ping(t, &players), "{t}");
+        }
+    }
+
+    #[test]
+    fn zero_tolerance_notice() {
+        let p = |c: &str, ally: bool| Player { character: c.into(), ally };
+        let players = [p("Vel'Koz", true)];
+        let mut g = crate::store::Game::new("lol");
+        g.add("a".into(), 0, "ingame", "iczfaceroll (VelKoz)".into(), "generational throw".into(), false);
+        // Three readings of the same notice in several captures: one toxic message.
+        for name in ["iczfaceroll", "itzfaceroll", "iafaceroll"] {
+            super::add_filtered(&mut g, &[name.to_string()], "ShacIowns", &players, 5);
+        }
+        assert_eq!(g.messages.len(), 2);
+        let m = &g.messages[1];
+        assert_eq!((m.sender.as_str(), m.team.as_str(), m.toxic, m.originality), ("iczfaceroll (VelKoz)", "ally", true, Some(0)));
+        assert_eq!(m.insult_language(), None);
+        assert!(!m.needs_originality(true));
+        // Own notice: not counted.
+        super::add_filtered(&mut g, &["Shaclowns".to_string()], "ShacIowns", &players, 6);
+        assert!(g.messages[2].own && !g.messages[2].toxic);
     }
 }
 

@@ -73,11 +73,15 @@ pub struct Original {
     pub toxic: bool,
 }
 
+/// Text of a message the game hid and reported as zero-tolerance language: counted as toxic,
+/// but there is no text to score or translate.
+pub const FILTERED_TEXT: &str = "[message hidden by the game: zero-tolerance language]";
+
 impl Message {
     /// Language of an insult from another player, for the languages badge. Older ratings
     /// have no language: without a translation they were English, otherwise unknown.
     pub fn insult_language(&self) -> Option<String> {
-        if !self.toxic || self.own || self.rating == Some(Rating::Ping) {
+        if !self.toxic || self.own || self.rating == Some(Rating::Ping) || self.text == FILTERED_TEXT {
             return None;
         }
         match (&self.lang, &self.translation) {

@@ -70,7 +70,21 @@ const SYSTEM_TEXTS: &[&str] = &[
     "is respawning", "has been killed", "bounties", "are available", "will spawn", "has spawned",
     // Read without "has" ("Shaclowns slain the Cloud Drake!"), team announcements
     "slain the", "the enemy", "enemy team", "your team",
+    // "We've filtered a message from X containing zero-tolerance language. They are muted for
+    // the rest of the game and will no longer see any chat messages." (wraps over two lines)
+    "filtered a message", "zero-tolerance", "zero tolerance", "are muted", "no longer see any chat",
 ];
+
+/// The player named in League's notice "We've filtered a message from X containing
+/// zero-tolerance language": the message itself is hidden, but the game confirms it was toxic.
+/// Partial readings ("We've filtered a message fco") give nothing.
+pub fn filtered_sender(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let start = lower.find("filtered a message from ")? + "filtered a message from ".len();
+    let end = start + lower[start..].find(" containing")?;
+    let name = text.get(start..end)?.trim();
+    (2..=30).contains(&name.chars().count()).then(|| name.to_string())
+}
 
 /// A continuation has no sender of its own and does not look like a system message
 /// (kills contain "(Champion)", hints like "AFK Warning:" a colon).
@@ -160,6 +174,10 @@ fn is_ping_text(text: &str) -> bool {
     let t = text.replace(CENSORED, " ").to_lowercase();
     let t = t.trim();
     if PING_TEXTS.iter().any(|p| t.contains(p)) {
+        return true;
+    }
+    // The ping ping: "Ping is 101 ms".
+    if t.starts_with("ping is ") && t.ends_with("ms") && t.len() <= 16 {
         return true;
     }
     let words: Vec<&str> = t.split_whitespace().collect();
@@ -285,6 +303,25 @@ mod tests {
         for t in ["early gank bot if possible", "gj", "xd", "garen dont play without shaco ?", "mb sry", "flash", "go [censored] yourself", "used to be good"] {
             assert!(!is_ping(t), "{t}");
         }
+    }
+
+    /// Lines from a real game on 2026-12-15.
+    #[test]
+    fn game_2026_12_15() {
+        assert!(is_ping("Ping is 101 ms"));
+        assert!(!is_ping("my ping is 200 ms wtf"));
+        // The notice about a filtered message is not part of the message before it.
+        let o = |t: &str, y: f32| OcrLine { text: t.into(), x: 172.0, y, h: 26.0 };
+        let raw = vec![
+            OcrLine { text: "[Team] iczfaceroll (VelKoz): generational throw".into(), x: 174.0, y: 362.0, h: 34.0 },
+            o("We've filtered a message from iczfaceroll containing zero-tolerance language. They are", 390.0),
+            o("muted for the rest of the game and will no longer see any chat messages.", 416.0),
+        ];
+        let texts: Vec<String> = parse_lines(&raw).into_iter().map(|l| l.text).collect();
+        assert_eq!(texts, ["generational throw"]);
+        assert_eq!(filtered_sender(&raw[1].text).as_deref(), Some("iczfaceroll"));
+        assert_eq!(filtered_sender("We've filtered a message from Scavenger 1995 containing zero-tolerance").as_deref(), Some("Scavenger 1995"));
+        assert_eq!(filtered_sender("We've filtered a message fco"), None);
     }
 
     /// Lines from a real game on 2026-12-14.

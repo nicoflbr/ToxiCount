@@ -97,7 +97,7 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             let _ = std::io::Read::take(request.as_reader(), 4096).read_to_string(&mut text);
             let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
             let game = v["game"].as_str().filter(|id| image::valid_id(id));
-            let rating = serde_json::from_value::<crate::store::Rating>(v["rating"].clone()).ok().filter(|r| *r != crate::store::Rating::Ping);
+            let rating = serde_json::from_value::<crate::store::Rating>(v["rating"].clone()).ok();
             match (game, v["uid"].as_u64(), rating) {
                 (Some(g), Some(uid), Some(r)) => match crate::engine::correct(shared, g, uid, r, v["toxic"].as_bool().unwrap_or(false)) {
                     Ok(()) => ("ok".to_string(), 200),

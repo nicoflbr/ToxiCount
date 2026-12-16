@@ -111,6 +111,10 @@ impl GameAdapter for League {
         chat::is_ping(text)
     }
 
+    fn filtered_senders(&self, raw: &[OcrLine]) -> Vec<String> {
+        raw.iter().filter_map(|l| chat::filtered_sender(&l.text)).collect()
+    }
+
     fn rating_hints(&self) -> &'static str {
         "- s = \"ping\": automated alt-click pings, not typed by a person: a champion name followed by an item, ability or summoner spell (\"Vayne Sheen\", \"Ambessa Eclipse\", \"Sona Flash\", \"Vayne R\"), item or status texts (\"Essence Reaver\", \"- Ready\", \"Mana 12%\", \"1329 Gold\", \"Warwick - Alive\"). Leftover garbage from the game UI after a ping does not change this.\n"
     }

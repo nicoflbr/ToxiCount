@@ -101,6 +101,11 @@ pub trait GameAdapter: Send {
     fn is_ping(&self, _text: &str) -> bool {
         false
     }
+    /// Players the game itself reports for a hidden toxic message in this capture (League:
+    /// "We've filtered a message from X containing zero-tolerance language"), as read.
+    fn filtered_senders(&self, _raw: &[OcrLine]) -> Vec<String> {
+        Vec::new()
+    }
     /// Extra rules for the rating prompt, one "- ..." line each, ending with a newline.
     /// Empty if the general rules are enough.
     fn rating_hints(&self) -> &'static str {

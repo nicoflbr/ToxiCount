@@ -155,11 +155,31 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                     let adapter = check_adapter(cfg);
                     let own_name = std::env::var("TOXICOUNT_OWN_NAME").unwrap_or_default();
                     let mut tracker = ocr::Tracker::default();
+                    // Optional: TOXICOUNT_REPLAY_TEAMS = a game file whose senders with a team give
+                    // the champions of the match, for the same filters as the live engine.
+                    let players: Vec<adapters::Player> = std::env::var("TOXICOUNT_REPLAY_TEAMS")
+                        .ok()
+                        .and_then(|p| std::fs::read_to_string(p).ok())
+                        .and_then(|s| serde_json::from_str::<store::Game>(&s).ok())
+                        .map(|g| {
+                            let mut p: Vec<adapters::Player> = Vec::new();
+                            for m in g.messages.iter().filter(|m| !m.team.is_empty()) {
+                                let c = m.sender.rfind('(').map(|i| m.sender[i + 1..].trim_end_matches(')').to_string()).unwrap_or_default();
+                                if !c.is_empty() && !p.iter().any(|x| x.character == c) {
+                                    p.push(adapters::Player { character: c, ally: m.team == "ally" });
+                                }
+                            }
+                            p
+                        })
+                        .unwrap_or_default();
                     for block in content.split("=== ").filter(|b| !b.trim().is_empty()) {
                         let mut lines = block.lines();
                         let time = lines.next().unwrap_or("").trim().to_string();
                         let now = ocr::history_time_ms(&time).unwrap_or(0);
                         let raw: Vec<ocr::OcrLine> = lines.filter_map(ocr::history_line).collect();
+                        for name in adapter.filtered_senders(&raw) {
+                            out += &format!("{time}  hidden by the game (zero-tolerance): {name}\n");
+                        }
                         let image = adapter.parse_chat(&raw);
                         let update = tracker.step(&stored, &image, &own_name, now);
                         for (si, text) in update.improved {
@@ -167,7 +187,11 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                             stored[si].text = text;
                         }
                         for n in update.new {
-                            let ping = if adapter.is_ping(&n.text) { "  (ping)" } else { "" };
+                            if !ocr::is_own_sender(&n.sender, &own_name) && !engine::champion_possible(&n.sender, &players) {
+                                out += &format!("{time}  dropped (unknown champion): {} : {}\n", n.sender, n.text);
+                                continue;
+                            }
+                            let ping = if adapter.is_ping(&n.text) || (n.channel.is_empty() && engine::starts_like_ping(&n.text, &players)) { "  (ping)" } else { "" };
                             out += &format!("{time}  new: {} : {}{ping}\n", n.sender, n.text);
                             stored.push(ocr::Known { sender: n.sender, text: n.text, time_ms: now });
                         }

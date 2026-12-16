@@ -6,7 +6,8 @@
 function insultGroups(games, taunts = false) {
   const groups = new Map();
   for (const g of games) for (const m of g.messages) {
-    if (m.own || m.rating === "ping") continue;
+    // Messages the game hid (zero-tolerance) count as toxic, but have no text for these lists.
+    if (m.own || m.rating === "ping" || m.text.startsWith("[message hidden by the game")) continue;
     if (!m.toxic && !(taunts && m.rating === "negative" && m.originality)) continue;
     const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
     if (!key) continue;
