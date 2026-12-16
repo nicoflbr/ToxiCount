@@ -1,4 +1,4 @@
-# ToxiCount
+<h1 align="center"><img src="assets/wordmark.png" alt="ToxiCount" width="460"></h1>
 
 Counts positive, negative and toxic chat messages in League of Legends: live as an overlay in game, as a summary after every game and as overall statistics across all games. Other games can be added through game adapters (see *Writing a game adapter*).
 

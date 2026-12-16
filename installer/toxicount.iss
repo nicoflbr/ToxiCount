@@ -34,6 +34,8 @@ SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName=ToxiCount
+SetupIconFile=..\assets\toxicount.ico
+WizardSmallImageFile=..\assets\wizard-small.bmp,..\assets\wizard-small-2x.bmp
 LicenseFile=..\LICENSE
 CloseApplications=no
 

@@ -78,7 +78,7 @@ pub fn run(cfg: &Config, prepare: &str) -> eframe::Result<()> {
         queue,
     };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("ToxiCount setup").with_inner_size([600.0, 600.0]).with_resizable(false),
+        viewport: egui::ViewportBuilder::default().with_icon(crate::window_icon()).with_title("ToxiCount setup").with_inner_size([600.0, 600.0]).with_resizable(false),
         ..Default::default()
     };
     eframe::run_native("ToxiCount setup", options, Box::new(move |_cc| Ok(Box::new(app))))

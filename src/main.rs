@@ -88,6 +88,7 @@ fn main() -> eframe::Result<()> {
     let x = if cfg.overlay_x < 0.0 { sw + cfg.overlay_x } else { cfg.overlay_x };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
+            .with_icon(window_icon())
             .with_title("ToxiCount")
             .with_inner_size([300.0, 120.0])
             .with_position([x, cfg.overlay_y])
@@ -385,6 +386,11 @@ fn check_mode(mode: &str, cfg: &config::Config) {
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);
+}
+
+/// The ToxiCount icon for the windows (64 x 64 RGBA, made from assets/logo.png).
+pub fn window_icon() -> std::sync::Arc<egui::IconData> {
+    std::sync::Arc::new(egui::IconData { rgba: include_bytes!("../assets/icon64.rgba").to_vec(), width: 64, height: 64 })
 }
 
 /// Whether this copy was installed by the Windows installer (its uninstaller sits next to it).
