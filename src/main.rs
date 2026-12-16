@@ -256,6 +256,29 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         }
+        // Like --prompt-dump for the originality prompt: [{text, translation?, ally_all_chat?}] in
+        // batches of 25 as in the catch-up, one prompt per batch.
+        "--originality-dump" => {
+            let (from, to) = (std::env::args().nth(2).unwrap_or_default(), std::env::args().nth(3).unwrap_or_default());
+            match std::fs::read_to_string(&from).ok().and_then(|s| serde_json::from_str::<Vec<serde_json::Value>>(&s).ok()) {
+                None => out += "Usage: --originality-dump <messages.json> <prompts.json> (entries: {text, translation, ally_all_chat})\n",
+                Some(list) => {
+                    let a = check_adapter(cfg);
+                    let info = claude::GameInfo { name: a.name(), hints: "" };
+                    let insults: Vec<claude::Insult> = list
+                        .iter()
+                        .map(|v| claude::Insult {
+                            text: v["text"].as_str().unwrap_or("").into(),
+                            translation: v["translation"].as_str().map(String::from),
+                            ally_all_chat: v["ally_all_chat"].as_bool().unwrap_or(false),
+                        })
+                        .collect();
+                    let prompts: Vec<String> = insults.chunks(25).map(|c| claude::originality_prompt(&info, c)).collect();
+                    let _ = std::fs::write(&to, serde_json::to_string(&prompts).unwrap_or_default());
+                    out += &format!("{} prompts written\n", prompts.len());
+                }
+            }
+        }
         // Checks the connection to the League client.
         "--client-test" => match adapters::league::lcu::league_folder(&cfg.league_folder) {
             None => out += "League folder not found\n",

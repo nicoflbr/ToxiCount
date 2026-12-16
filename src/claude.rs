@@ -54,7 +54,8 @@ pub struct Verdict {
     pub translation: Option<String>,
     /// Language of a toxic message (ISO 639-1).
     pub lang: Option<String>,
-    /// Originality of an insult, 1 to 10 (see `ORIGINALITY`); 0 = toxic but no insult (sabotage).
+    /// Originality of an insult or taunt, 1 to 10 (see `ORIGINALITY`), for negative and toxic
+    /// messages; 0 = no insult or jab (a complaint, sabotage).
     pub originality: Option<u8>,
 }
 
@@ -167,20 +168,23 @@ pub fn parse_response(text: &str, count: usize) -> Result<Vec<Option<Verdict>>, 
             _ => continue,
         };
         let toxic = rating != Rating::Ping && e.get("t").and_then(|x| x.as_bool()).unwrap_or(false);
-        let translation = e
-            .get("e")
-            .and_then(|x| x.as_str())
-            .map(|x| x.trim().to_string())
-            .filter(|x| toxic && !x.is_empty());
+        // Insults and taunts: toxic messages, and negative ones that are a jab at a person.
+        let originality = (toxic || rating == Rating::Negative).then(|| score(e)).flatten();
+        let taunt = toxic || originality.is_some_and(|o| o >= 1);
+        let translation = translation(e).filter(|_| taunt);
         let lang = e
             .get("l")
             .and_then(|x| x.as_str())
             .map(|x| x.trim().to_lowercase())
-            .filter(|x| toxic && (2..=3).contains(&x.len()) && x.chars().all(|c| c.is_ascii_lowercase()));
-        let originality = toxic.then(|| score(e)).flatten();
+            .filter(|x| taunt && (2..=3).contains(&x.len()) && x.chars().all(|c| c.is_ascii_lowercase()));
         out[i] = Some(Verdict { rating, toxic, translation, lang, originality });
     }
     Ok(out)
+}
+
+/// The English translation "e" of an entry, if there is one.
+fn translation(e: &serde_json::Value) -> Option<String> {
+    e.get("e").and_then(|x| x.as_str()).map(|x| x.trim().to_string()).filter(|x| !x.is_empty())
 }
 
 /// The originality "o" of an entry, if it is a whole number from 0 to 10.
@@ -190,8 +194,8 @@ fn score(e: &serde_json::Value) -> Option<u8> {
     (0..=10).contains(&v).then_some(v as u8)
 }
 
-/// An insult to rate for originality only (insults rated before the feature existed, or
-/// first rated by the local model).
+/// An insult or negative message to rate for originality only (rated before the feature
+/// existed, or first rated by the local model).
 #[derive(Clone, Debug, Default)]
 pub struct Insult {
     pub text: String,
@@ -204,11 +208,14 @@ pub struct Insult {
 /// Prompt that only rates originality.
 pub fn originality_prompt(game: &GameInfo, insults: &[Insult]) -> String {
     let mut p = format!(
-        "Below are insults from the chat of the video game {}, already known to be toxic. The texts may contain \
+        "Below are negative or toxic messages from the chat of the video game {}. The texts may contain \
 gaming slang or text recognition errors; [censored] stands for a swear word hidden by the game's filter.\n\
-For each entry give o: how original the insult is, {}\n\
-Reply only with a JSON array, one entry per insult, without any other text:\n\
-[{{\"i\":0,\"o\":2}},{{\"i\":1,\"o\":7}}]\n\nToxic messages:\n",
+For each entry give o: if the message insults, mocks or taunts a person (a witty jab counts too): how original it is, {} \
+Also 0: a negative message that is no insult, taunt or jab at a person, e.g. complaints about the game or the situation, ff.\n\
+If o is 1 or more, the message is not in English and no English translation is shown, also give e: a short English \
+translation of its meaning, without explanation.\n\
+Reply only with a JSON array, one entry per message, without any other text:\n\
+[{{\"i\":0,\"o\":2}},{{\"i\":1,\"o\":7,\"e\":\"your aim is a weather forecast\"}},{{\"i\":2,\"o\":0}}]\n\nMessages:\n",
         game.name.replace(['\n', '\r'], " "),
         ORIGINALITY,
     );
@@ -260,12 +267,13 @@ pub fn parse_share_check(text: &str, count: usize) -> Result<Vec<bool>, String> 
     Ok(out)
 }
 
-/// Parses the answer to `originality_prompt`. Missing entries stay `None`.
-pub fn parse_originality(text: &str, count: usize) -> Result<Vec<Option<u8>>, String> {
+/// Parses the answer to `originality_prompt`: score and, for taunts, an English translation.
+/// Missing entries stay `None`.
+pub fn parse_originality(text: &str, count: usize) -> Result<Vec<Option<(u8, Option<String>)>>, String> {
     let mut out = vec![None; count];
     for e in last_list(text)?.as_array().ok_or("not a list")? {
         if let Some(i) = e.get("i").and_then(|x| x.as_u64()).map(|x| x as usize).filter(|i| *i < count) {
-            out[i] = score(e);
+            out[i] = score(e).map(|o| (o, translation(e).filter(|_| o >= 1)));
         }
     }
     Ok(out)
@@ -415,17 +423,28 @@ mod tests {
 
     #[test]
     fn originality() {
-        // Only for toxic messages, only whole numbers from 1 to 10.
-        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"o\":7},{\"i\":1,\"s\":\"neg\",\"t\":false,\"o\":5},{\"i\":2,\"s\":\"neg\",\"t\":true,\"o\":0},{\"i\":3,\"s\":\"neg\",\"t\":true,\"o\":3.0},{\"i\":4,\"s\":\"neg\",\"t\":true,\"o\":\"8\"}]", 5).unwrap();
+        // Only for negative and toxic messages, only whole numbers from 0 to 10.
+        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":true,\"o\":7},{\"i\":1,\"s\":\"neg\",\"t\":false,\"o\":5},{\"i\":2,\"s\":\"neg\",\"t\":true,\"o\":0},{\"i\":3,\"s\":\"neg\",\"t\":true,\"o\":3.0},{\"i\":4,\"s\":\"neg\",\"t\":true,\"o\":\"8\"},{\"i\":5,\"s\":\"pos\",\"t\":false,\"o\":6}]", 6).unwrap();
         let o: Vec<Option<u8>> = r.iter().map(|v| v.as_ref().unwrap().originality).collect();
-        assert_eq!(o, [Some(7), None, Some(0), Some(3), None]);
+        assert_eq!(o, [Some(7), Some(5), Some(0), Some(3), None, None]);
+        // Language and translation for taunts too, not for negative messages without a jab.
+        let r = parse_response("[{\"i\":0,\"s\":\"neg\",\"t\":false,\"o\":6,\"l\":\"de\",\"e\":\"your map is a screensaver\"},{\"i\":1,\"s\":\"neg\",\"t\":false,\"o\":0,\"l\":\"de\",\"e\":\"ff\"}]", 2).unwrap();
+        let v0 = r[0].as_ref().unwrap();
+        assert_eq!((v0.toxic, v0.lang.as_deref(), v0.translation.as_deref()), (false, Some("de"), Some("your map is a screensaver")));
+        assert_eq!(r[1], Some(Verdict { rating: Rating::Negative, toxic: false, translation: None, lang: None, originality: Some(0) }));
         assert_eq!(parse_originality("[{\"i\":0,\"o\":11}]", 1).unwrap(), [None]);
-        assert_eq!(parse_originality("ok: [{\"i\":1,\"o\":9},{\"i\":0,\"o\":-1},{\"i\":5,\"o\":4}]", 2).unwrap(), [None, Some(9)]);
+        assert_eq!(
+            parse_originality("ok: [{\"i\":1,\"o\":9,\"e\":\"x\"},{\"i\":0,\"o\":-1},{\"i\":5,\"o\":4},{\"i\":2,\"o\":0,\"e\":\"y\"}]", 3).unwrap(),
+            [None, Some((9, Some("x".into()))), Some((0, None))]
+        );
         let p = originality_prompt(
             &GameInfo { name: "League of Legends", hints: "" },
             &[Insult { text: "noob".into(), ..Default::default() }, Insult { text: "du idiot".into(), translation: Some("you idiot".into()), ally_all_chat: true }],
         );
         assert!(p.ends_with("0 noob\n1 [ally in all chat] du idiot (English: you idiot)\n"));
+        // The rating prompt asks o only for toxic messages: asking it for all negative ones made
+        // Sonnet rate far fewer insults as toxic (measured 2026-12-15). Taunts get their score from
+        // the originality prompt.
         assert!(prompt(&GameInfo { name: "x", hints: "" }, &[], &[]).contains("- o: only if t = true: how original the insult is, 1 to 10."));
     }
 

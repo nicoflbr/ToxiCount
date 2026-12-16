@@ -63,7 +63,8 @@ pub fn candidates(games: &[Game], joined_ms: i64, done: &BTreeMap<String, String
     let mut groups: BTreeMap<String, (Candidate, u32, u32)> = BTreeMap::new();
     for g in games.iter().filter(|g| g.end_ms.unwrap_or(0) >= joined_ms) {
         for m in &g.messages {
-            let Some(o) = m.originality.filter(|o| *o >= 1 && m.toxic && !m.own && !m.originality_local) else { continue };
+            let taunt = m.toxic || m.rating == Some(crate::store::Rating::Negative);
+            let Some(o) = m.originality.filter(|o| *o >= 1 && taunt && !m.own && !m.originality_local) else { continue };
             let key = insult_key(&m.text);
             if key.is_empty() || done.contains_key(&key) {
                 continue;
@@ -411,10 +412,20 @@ mod tests {
             m.originality = Some(o);
             m.originality_local = local;
         }
+        // A witty taunt that is not toxic counts too, a positive message never.
+        for (text, rating) in [("your map is a screensaver", Rating::Negative), ("nice map", Rating::Positive)] {
+            g.add(text.into(), 0, "ingame", "x".into(), text.into(), false);
+            let m = g.messages.last_mut().unwrap();
+            m.rating = Some(rating);
+            m.originality = Some(8);
+        }
         let c = candidates(&[g.clone()], 0, &BTreeMap::new());
-        assert_eq!(c.iter().map(|c| (c.key.as_str(), c.originality)).collect::<Vec<_>>(), [("loading screen brain", 9), ("bronzie", 7)]);
+        assert_eq!(
+            c.iter().map(|c| (c.key.as_str(), c.originality)).collect::<Vec<_>>(),
+            [("loading screen brain", 9), ("your map is a screensaver", 8), ("bronzie", 7)]
+        );
         let done = BTreeMap::from([("bronzie".to_string(), "sent".to_string())]);
-        assert_eq!(candidates(&[g.clone()], 0, &done).len(), 1);
+        assert_eq!(candidates(&[g.clone()], 0, &done).len(), 2);
         assert!(candidates(&[g], 101, &BTreeMap::new()).is_empty(), "games before joining");
         assert_eq!(insult_key("  Noob   team!! "), "noob team");
     }

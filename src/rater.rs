@@ -40,7 +40,8 @@ fn originality_schema() -> serde_json::Value {
             "type": "object",
             "properties": {
                 "i": { "type": "integer" },
-                "o": { "type": "integer", "minimum": 0, "maximum": 10 }
+                "o": { "type": "integer", "minimum": 0, "maximum": 10 },
+                "e": { "type": "string" }
             },
             "required": ["i", "o"]
         }
@@ -86,8 +87,8 @@ impl Backend {
         claude::parse_response(&answer, messages.len())
     }
 
-    /// Rates only the originality of insults that are already known to be toxic.
-    pub fn rate_originality(&self, game: &GameInfo, insults: &[Insult]) -> Result<Vec<Option<u8>>, String> {
+    /// Rates only the originality of negative and toxic messages, with a translation for taunts.
+    pub fn rate_originality(&self, game: &GameInfo, insults: &[Insult]) -> Result<Vec<Option<(u8, Option<String>)>>, String> {
         if insults.is_empty() {
             return Ok(Vec::new());
         }

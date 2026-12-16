@@ -64,11 +64,16 @@ pub fn correct(shared: &Shared, game_id: &str, uid: u64, rating: Rating, toxic: 
         let model = m.corrected.unwrap_or(store::Original { rating: m.rating, toxic: m.toxic });
         m.rating = Some(rating);
         m.toxic = toxic;
-        if !toxic {
+        // Score and translation stay while the message stays negative (an insult corrected to a taunt).
+        if !toxic && rating != Rating::Negative {
             m.translation = None;
             m.lang = None;
             m.originality = None;
             m.originality_local = false;
+        }
+        // Marked as an insult by the player: "no insult" (0) no longer fits, score it again.
+        if toxic && m.originality == Some(0) {
+            m.originality = None;
         }
         m.corrected = (model.rating != Some(rating) || model.toxic != toxic).then_some(model);
         let record = serde_json::json!({
@@ -163,15 +168,21 @@ fn finish(s: &mut State, was_ingame: bool) -> Option<String> {
     id
 }
 
+/// Claude is the chosen rater (taunts are only scored by Claude).
+fn by_claude(cfg: &crate::config::Config) -> bool {
+    matches!(cfg.rating_backend.trim().to_ascii_lowercase().as_str(), "" | "claude")
+}
+
 /// After the game: wait for the last ratings, then save the game card and the overall card as PNG.
-fn images_after_game(port: u16, shared: Shared, id: String) {
+/// `by_claude`: Claude rates, so taunts that are not toxic get a score too (the card lists them).
+fn images_after_game(port: u16, shared: Shared, id: String, by_claude: bool) {
     std::thread::spawn(move || {
         let start = Instant::now();
         while start.elapsed() < Duration::from_secs(120) {
             // Pending ratings, and insults whose originality is not scored yet (card lists them).
             let pending = {
                 let s = shared.lock().unwrap();
-                s.last.as_ref().filter(|g| g.id == id).map(|g| g.counts().pending as usize + g.messages.iter().filter(|m| m.needs_originality(false)).count()).unwrap_or(0)
+                s.last.as_ref().filter(|g| g.id == id).map(|g| g.counts().pending as usize + g.messages.iter().filter(|m| m.needs_originality(by_claude)).count()).unwrap_or(0)
             };
             if pending == 0 {
                 break;
@@ -231,7 +242,7 @@ pub fn client_loop(cfg: Config, shared: Shared) {
             // Client closed after the game (or gone for long): finish the game anyway.
             if s.current.is_some() && (last_phase == Phase::PostGame || since.elapsed() > Duration::from_secs(600)) {
                 if let Some(id) = finish(&mut s, was_ingame) {
-                    images_after_game(cfg.port, shared.clone(), id);
+                    images_after_game(cfg.port, shared.clone(), id, by_claude(&cfg));
                 }
                 last_phase = Phase::Idle;
             }
@@ -261,7 +272,7 @@ pub fn client_loop(cfg: Config, shared: Shared) {
         // New match after a finished game: finish the old one.
         if phase == Phase::PreGame && s.current.as_ref().map(|g| g.result.is_some()).unwrap_or(false) {
             if let Some(id) = finish(&mut s, true) {
-                images_after_game(cfg.port, shared.clone(), id);
+                images_after_game(cfg.port, shared.clone(), id, by_claude(&cfg));
             }
         }
         if phase != Phase::Idle {
@@ -290,7 +301,7 @@ pub fn client_loop(cfg: Config, shared: Shared) {
             }
         } else if s.current.is_some() {
             if let Some(id) = finish(&mut s, was_ingame) {
-                images_after_game(cfg.port, shared.clone(), id);
+                images_after_game(cfg.port, shared.clone(), id, by_claude(&cfg));
             }
         }
         s.in_game = phase == Phase::InGame;
@@ -551,9 +562,12 @@ fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries:
             // Still an insult? The player may have corrected it in the meantime.
             let Some(m) = game.messages.iter_mut().find(|m| m.uid == *uid && m.needs_originality(by_claude)) else { continue };
             match score {
-                Some(o) => {
+                Some((o, translation)) => {
                     m.originality = Some(*o);
                     m.originality_local = !by_claude;
+                    if m.translation.is_none() {
+                        m.translation = translation.clone();
+                    }
                     changed = true;
                 }
                 None => *tries.entry((gid.clone(), *uid)).or_insert(0) += 1,

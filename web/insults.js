@@ -1,10 +1,13 @@
 // Top insults, shared by the statistics page and the story cards.
 // Identical insults are grouped: case, spaces and trailing punctuation do not matter.
+// `taunts`: also negative messages that are not toxic but a jab with an originality score
+// (only the originality list; the frequency list counts toxic messages only).
 
-function insultGroups(games) {
+function insultGroups(games, taunts = false) {
   const groups = new Map();
   for (const g of games) for (const m of g.messages) {
-    if (!m.toxic || m.own || m.rating === "ping") continue;
+    if (m.own || m.rating === "ping") continue;
+    if (!m.toxic && !(taunts && m.rating === "negative" && m.originality)) continue;
     const key = m.text.toLowerCase().replace(/\s+/g, " ").replace(/[\s.!?,]+$/, "").trim();
     if (!key) continue;
     const e = groups.get(key) || { text: m.text.trim(), translation: m.translation, count: 0, games: new Set(), last: 0, claude: [], local: [] };
@@ -26,9 +29,9 @@ function mostFrequentInsults(games, max) {
   return insultGroups(games).sort((a, b) => b.count - a.count || b.last - a.last).slice(0, max);
 }
 
-// Only insults with an originality rating (0 = toxic but no insult, e.g. sabotage, left out); ties: more often, then more recent.
+// Insults and taunts with an originality rating (0 = no insult, e.g. sabotage, left out); ties: more often, then more recent.
 function mostOriginalInsults(games, max) {
-  return insultGroups(games).filter(e => e.originality)
+  return insultGroups(games, true).filter(e => e.originality)
     .sort((a, b) => b.originality - a.originality || b.count - a.count || b.last - a.last).slice(0, max);
 }
 

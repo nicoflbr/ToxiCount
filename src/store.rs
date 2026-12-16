@@ -47,8 +47,9 @@ pub struct Message {
     /// Language of a toxic message as ISO 639-1 code ("en", "de", "sv").
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lang: Option<String>,
-    /// How original an insult is, 1 (standard like "noob") to 10 (creative, witty). 0: toxic but
-    /// no insult (an ally giving us away in all chat), left out of the originality lists.
+    /// How original an insult or taunt is, 1 (standard like "noob") to 10 (creative, witty), for
+    /// toxic and negative messages. 0: no insult or jab (a complaint, an ally giving us away in all
+    /// chat), left out of the originality lists.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub originality: Option<u8>,
     /// The originality comes from the local model (less reliable); Claude rates it again when it can.
@@ -87,11 +88,14 @@ impl Message {
     }
 
     /// An insult from another player that still needs an originality rating: none yet, or
-    /// only one from the local model while Claude (`by_claude`) is available.
+    /// only one from the local model while Claude (`by_claude`) is available. Negative messages
+    /// that are not toxic may be a witty taunt: only Claude checks those, the local model is not
+    /// trained for it.
     pub fn needs_originality(&self, by_claude: bool) -> bool {
-        self.toxic
-            && !self.own
-            && self.rating.is_some_and(|r| r != Rating::Ping)
+        let Some(rating) = self.rating else { return false };
+        !self.own
+            && rating != Rating::Ping
+            && (self.toxic || (by_claude && rating == Rating::Negative))
             && (self.originality.is_none() || (self.originality_local && by_claude))
     }
 }
@@ -331,5 +335,24 @@ mod tests {
         assert_eq!(g.messages[0].rating, Some(Rating::Negative));
         assert!(g.messages[0].toxic);
         assert!(serde_json::to_string(&g).unwrap().contains("\"messages\""));
+    }
+    #[test]
+    fn which_messages_need_originality() {
+        let mut g = Game::new("lol");
+        for (rating, toxic) in [(Rating::Negative, true), (Rating::Negative, false), (Rating::Positive, false), (Rating::Ping, false)] {
+            g.add("k".into(), 0, "ingame", "x".into(), "t".into(), false);
+            let m = g.messages.last_mut().unwrap();
+            m.rating = Some(rating);
+            m.toxic = toxic;
+        }
+        let need = |g: &Game, by_claude| g.messages.iter().map(|m| m.needs_originality(by_claude)).collect::<Vec<_>>();
+        // Taunts that are not toxic only with Claude.
+        assert_eq!(need(&g, true), [true, true, false, false]);
+        assert_eq!(need(&g, false), [true, false, false, false]);
+        g.messages[1].originality = Some(0);
+        g.messages[1].originality_local = true;
+        assert_eq!(need(&g, true), [true, true, false, false]);
+        g.messages[1].originality_local = false;
+        assert_eq!(need(&g, true), [true, false, false, false]);
     }
 }
