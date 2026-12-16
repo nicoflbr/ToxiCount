@@ -385,7 +385,11 @@ pub fn ocr_loop(cfg: Config, shared: Shared) {
         let players = s.players.clone();
         let Some(game) = s.current.as_mut() else { continue };
         let now = chrono::Local::now().timestamp_millis();
-        let mut added = add_filtered(game, &filtered, &own_name, &players, now);
+        let hidden = add_filtered(game, &filtered, &own_name, &players, now);
+        for own in &hidden {
+            log(&format!("Message hidden by the game for zero-tolerance language: {}", if *own { "own" } else { "counted as toxic" }));
+        }
+        let mut added = !hidden.is_empty();
         if lines.is_empty() {
             if added {
                 game.save();
@@ -490,9 +494,9 @@ pub(crate) fn starts_like_ping(text: &str, players: &[adapters::Player]) -> bool
 
 /// Adds the messages the game hid and reported as zero-tolerance language, once per player and
 /// game (the player is muted afterwards). The sender is taken from earlier chat lines of that
-/// player, so the champion and team are known. Returns whether anything was added.
-fn add_filtered(game: &mut Game, names: &[String], own_name: &str, players: &[adapters::Player], now: i64) -> bool {
-    let mut added = false;
+/// player, so the champion and team are known. Returns for each added message whether it is own.
+fn add_filtered(game: &mut Game, names: &[String], own_name: &str, players: &[adapters::Player], now: i64) -> Vec<bool> {
+    let mut added = Vec::new();
     for name in names {
         let n = ocr::fold(&ocr::normalize(name));
         if n.chars().count() < 3 {
@@ -516,8 +520,7 @@ fn add_filtered(game: &mut Game, names: &[String], own_name: &str, players: &[ad
             // No text: nothing to score for originality.
             m.originality = Some(0);
         }
-        log(&format!("Message hidden by the game for zero-tolerance language: {}", if own { "own" } else { "counted as toxic" }));
-        added = true;
+        added.push(own);
     }
     added
 }
