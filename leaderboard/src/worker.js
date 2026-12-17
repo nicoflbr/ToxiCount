@@ -24,6 +24,9 @@ const MAX_POSTS_PER_ID = 200;            // per player and day
 const TOP = 10;
 const TOP_INSULTS = 5;
 const MAX_INSULTS_PER_DAY = 3;           // new insults per player and day (UTC)
+// An insult shows up only this long after it was first shared, so it cannot be tied to a game
+// that just ended.
+export const INSULT_DELAY_MS = 3 * 24 * 3600 * 1000;
 
 // Insults are insults, so swearing is fine; hate against groups and links are not. Claude
 // checks every text on the player's PC first, this list is the last line on the server.
@@ -81,20 +84,27 @@ export function checkInsult(i) {
   return { text, translation, originality: i.originality, key: insultKey(text) };
 }
 
-/// Top insults over all players: the average originality, the first collector's name.
-export function topInsults(rows, names) {
+// Fixed order for ties that says nothing about who shared an insult or when.
+const mix = key => [...key].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, 2166136261);
+
+/// Top insults over all players: the average originality and how many players shared it.
+/// Public output has no collector, no time and nothing about the game; an insult appears only
+/// INSULT_DELAY_MS after it was first shared.
+export function topInsults(rows, players, now) {
   const groups = new Map();
   for (const r of rows) {
-    if (!names.has(r.player_id)) continue;
-    const g = groups.get(r.text_key) || { text: r.text, translation: r.translation, sum: 0, players: 0, first: Infinity, by: "" };
+    if (!players.has(r.player_id)) continue;
+    const g = groups.get(r.text_key) || { key: r.text_key, text: r.text, translation: r.translation, sum: 0, players: 0, first: Infinity };
     g.sum += r.originality; g.players++;
-    if (r.created_ms < g.first) { g.first = r.created_ms; g.by = names.get(r.player_id); g.text = r.text; g.translation = r.translation || g.translation; }
+    if (r.created_ms < g.first) { g.first = r.created_ms; g.text = r.text; g.translation = r.translation || g.translation; }
     groups.set(r.text_key, g);
   }
   return [...groups.values()]
-    .map(g => ({ text: g.text, translation: g.translation || null, originality: Math.round(10 * g.sum / g.players) / 10, players: g.players, collected_by: g.by, first_ms: g.first }))
-    .sort((a, b) => b.originality - a.originality || b.players - a.players || a.first_ms - b.first_ms)
-    .slice(0, TOP_INSULTS);
+    .filter(g => now - g.first >= INSULT_DELAY_MS)
+    .map(g => ({ text: g.text, translation: g.translation || null, originality: Math.round(10 * g.sum / g.players) / 10, players: g.players, mix: mix(g.key) }))
+    .sort((a, b) => b.originality - a.originality || b.players - a.players || a.mix - b.mix)
+    .slice(0, TOP_INSULTS)
+    .map(({ mix: _, ...x }) => x);
 }
 
 const json = (body, status = 200, extra = {}) =>
@@ -214,7 +224,7 @@ async function leaderboard(env) {
       board("clean_streak", "Longest streak of clean games", "games", pid => best.get(pid) || 0),
       board("week_positive", "This week: most positive messages", "positive", (_, p) => p.weekPositive),
     ],
-    insults: topInsults(insultRows, names),
+    insults: topInsults(insultRows, names, now),
   };
 }
 

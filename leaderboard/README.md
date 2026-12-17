@@ -55,3 +55,12 @@ Cheating is not impossible, but it takes daily effort instead of one request.
 - ToxiCount uploads the model's ratings, not the player's manual corrections.
 
 Tests: `node --test leaderboard/src`.
+
+## Removing a reported insult
+The public list shows no collector, no time and nothing about the game, and an insult appears only 3 days after it was first shared (`INSULT_DELAY_MS`). If someone reports an insult they wrote, delete it for all players:
+
+```
+npx wrangler d1 execute toxicount --remote --command "DELETE FROM insults WHERE text_key = '<normalized text>'"
+```
+
+and add a matching word to `BLOCKED_INSULTS` if it should never come back.

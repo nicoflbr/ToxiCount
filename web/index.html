@@ -461,10 +461,11 @@ function drawWorld() {
   if (b) {
     const insults = b.insults || [];
     html += `<div class="card" style="margin-bottom:12px"><b>Most original insults in the world</b>` + (insults.length
-      ? `<table class="top">${insults.map((x, i) => `<tr class="${world.joined && x.collected_by === world.name ? "me" : ""}"><td class="muted">${i + 1}</td>
+      ? `<table class="top">${insults.map((x, i) => `<tr><td class="muted">${i + 1}</td>
           <td class="tox">${esc(x.text)}${x.translation ? ` <span class="muted">(EN: ${esc(x.translation)})</span>` : ""}</td>
           <td title="Originality">${Number.isInteger(x.originality) ? x.originality : x.originality.toFixed(1)}/10</td>
-          <td class="muted">collected by ${esc(x.collected_by)}${x.players > 1 ? ` +${x.players - 1}` : ""}</td></tr>`).join("")}</table>`
+          <td class="muted">${x.players > 1 ? `shared by ${x.players} players` : ""}</td></tr>`).join("")}</table>
+        <p class="muted" style="font-size:11px;margin:6px 0 0">No collector, time or game is shown; new insults appear after 3 days. You wrote one and want it gone? <a href="https://github.com/nicoflbr/ToxiCount/issues/new?title=Remove%20insult%20from%20world%20list" target="_blank">Report it</a>.</p>`
       : `<div class="empty">No insults shared yet</div>`) + `</div>`;
     html += `<div class="world">` + b.boards.map(x => `<div class="card"><b>${esc(x.title)}</b>` + (x.rows.length
       ? `<table>${x.rows.map((r, i) => `<tr class="${world.joined && r.name === world.name ? "me" : ""}"><td class="muted">${i + 1}</td><td>${esc(r.name)}</td><td style="text-align:right">${r.value} ${esc(x.unit)}</td></tr>`).join("")}</table>`
@@ -480,7 +481,7 @@ async function worldAction(kind, on) {
   const body = kind === "join" ? JSON.stringify({ name: document.getElementById("world-name").value })
     : kind === "insults" ? JSON.stringify({ on }) : "{}";
   if (kind === "leave" && !confirm("Leave the world leaderboard and delete all your data online?")) return;
-  if (kind === "insults" && on && !confirm("Share the texts of your most original insults on the public world leaderboard? Only the text, its translation and score, with your display name as collector. You can stop at any time, which deletes them online.")) return;
+  if (kind === "insults" && on && !confirm("Share the texts of your most original insults on the public world leaderboard? Only the text, its translation and score: not your display name, not who wrote it, not when or in which game. They appear after 3 days. You can stop at any time, which deletes them online.")) return;
   const r = await fetch("/api/world/" + kind, { method: "POST", headers: { "X-ToxiCount": "world" }, body });
   if (!r.ok) {
     const t = await r.text();

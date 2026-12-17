@@ -1,7 +1,7 @@
 // Tests for the plausibility rules: node --test leaderboard/src
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockedName, checkGame, skipReason, clampGame, cleanName, checkInsult, topInsults, insultKey } from "./worker.js";
+import { blockedName, checkGame, skipReason, clampGame, cleanName, checkInsult, topInsults, insultKey, INSULT_DELAY_MS } from "./worker.js";
 
 const now = Date.UTC(2026, 11, 14, 12, 0, 0);
 const keyOf = ms => new Date(ms).toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-");
@@ -54,14 +54,18 @@ test("insults: swearing is fine, hate, links and harm are not", () => {
   assert.equal(insultKey("Bronzie. "), "bronzie");
 });
 
-test("top insults: average, first collector, only players still there", () => {
+test("top insults: average, no collector or time, only after the delay, only players still there", () => {
   const names = new Map([["a", "Alice"], ["b", "Bob"]]);
+  const day = 24 * 3600 * 1000, now = 10 * day;
   const rows = [
-    { player_id: "b", text_key: "x", text: "X!", translation: null, originality: 8, created_ms: 2 },
-    { player_id: "a", text_key: "x", text: "x", translation: null, originality: 6, created_ms: 1 },
-    { player_id: "a", text_key: "y", text: "y", translation: "why", originality: 9, created_ms: 3 },
+    { player_id: "b", text_key: "x", text: "X!", translation: null, originality: 8, created_ms: now - 1 },
+    { player_id: "a", text_key: "x", text: "x", translation: null, originality: 6, created_ms: now - 4 * day },
+    { player_id: "a", text_key: "y", text: "y", translation: "why", originality: 9, created_ms: now - 5 * day },
+    { player_id: "a", text_key: "new", text: "new", translation: null, originality: 10, created_ms: now - 1 },
     { player_id: "gone", text_key: "z", text: "z", translation: null, originality: 10, created_ms: 0 },
   ];
-  const top = topInsults(rows, names);
-  assert.deepEqual(top.map(t => [t.text, t.originality, t.players, t.collected_by]), [["y", 9, 1, "Alice"], ["x", 7, 2, "Alice"]]);
+  const top = topInsults(rows, names, now);
+  assert.deepEqual(top.map(t => [t.text, t.originality, t.players]), [["y", 9, 1], ["x", 7, 2]]);
+  assert.deepEqual(Object.keys(top[0]).sort(), ["originality", "players", "text", "translation"]);
+  assert.equal(topInsults(rows, names, now - 4 * day + INSULT_DELAY_MS - 1).length, 1);
 });
