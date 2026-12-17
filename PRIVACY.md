@@ -30,4 +30,4 @@ Shared insults never show who wrote them. If you still find a message of yours a
 ## Contact
 GitHub issues: https://github.com/nicoflbr/ToxiCount/issues
 
-Last change: 2026-12-16
+Last change: 2026-12-17
