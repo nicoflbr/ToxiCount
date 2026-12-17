@@ -187,10 +187,18 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                             p
                         })
                         .unwrap_or_default();
+                    // The history stores only the time of day: count a jump backwards as the next
+                    // day, so lines of an earlier day never count as recent.
+                    let (mut day, mut last) = (0i64, 0i64);
                     for block in content.split("=== ").filter(|b| !b.trim().is_empty()) {
                         let mut lines = block.lines();
                         let time = lines.next().unwrap_or("").trim().to_string();
-                        let now = ocr::history_time_ms(&time).unwrap_or(0);
+                        let clock = ocr::history_time_ms(&time).unwrap_or(last);
+                        if clock < last {
+                            day += 1;
+                        }
+                        last = clock;
+                        let now = day * 86_400_000 + clock;
                         let raw: Vec<ocr::OcrLine> = lines.filter_map(ocr::history_line).collect();
                         for name in adapter.filtered_senders(&raw) {
                             out += &format!("{time}  hidden by the game (zero-tolerance): {name}\n");

@@ -343,6 +343,35 @@ pub fn strip_leaked_tail(text: &str, senders: &[String]) -> String {
 }
 
 /// Text without censor placeholders, normalized.
+/// The part of `new` behind the text of `old` (raw texts; `new` is a longer reading of `old`).
+fn added_part<'a>(old: &str, new: &'a str) -> &'a str {
+    let old = old.trim_end();
+    if let Some(rest) = new.strip_prefix(old) {
+        return rest;
+    }
+    let k = old.chars().count();
+    new.char_indices().nth(k).map(|(i, _)| &new[i..]).unwrap_or("")
+}
+
+/// A longer reading of a stored line counts only if the added text looks like the rest of the
+/// message and not like reading noise: no recognition gap ("[censored]" followed by whatever
+/// leaked in), no stray symbols ("•"), and not just lone letters or digits ("lol V", "me P").
+fn plausible_extension(old: &str, new: &str) -> bool {
+    let added = added_part(old, new);
+    if added.contains(CENSORED) {
+        return false;
+    }
+    if added.chars().any(|c| !(c.is_alphanumeric() || c.is_whitespace() || ".,!?'\"-:;()%/+&#".contains(c))) {
+        return false;
+    }
+    let words: Vec<&str> = added.split_whitespace().collect();
+    // A new word after a space: lone single characters are noise ("9", "P"), a real word is not.
+    if added.starts_with(char::is_whitespace) && words.iter().all(|w| w.chars().count() < 2) {
+        return false;
+    }
+    true
+}
+
 fn core(text: &str) -> String {
     normalize(&text.replace(CENSORED, ""))
 }
@@ -456,7 +485,11 @@ pub fn match_lines(stored: &[Line], now: &[Line]) -> Matched {
             let (old, new) = (core(&s[si].text), core(&now[cj].text));
             // Do not replace an existing "[censored]" before real text with a reading without the gap.
             let censor_kept = old.is_empty() || now[cj].text.starts_with(CENSORED) == s[si].text.starts_with(CENSORED);
-            let more_complete = !new.is_empty() && new.len() > old.len() && new.starts_with(&old) && censor_kept;
+            let more_complete = !new.is_empty()
+                && new.len() > old.len()
+                && new.starts_with(&old)
+                && censor_kept
+                && (old.is_empty() || plausible_extension(&s[si].text, &now[cj].text));
             more_complete.then(|| (offset + si, now[cj].text.clone()))
         })
         .collect();
@@ -616,6 +649,32 @@ mod tests {
         let m = match_lines(&s, &image);
         assert!(m.new.is_empty());
         assert_eq!(m.improved, [(1, "gj".to_string())]);
+    }
+
+    #[test]
+    fn improvements_without_noise() {
+        // From the games of 2026-12-16 and 17: real completions are taken over ...
+        for (old, new) in [
+            ("go alon", "go alone"),
+            ("Infern", "Infernal Drake - Spawning in 0:46"),
+            ("Baron Nashor - Spawning in 1", "Baron Nashor - Spawning in 1:00"),
+            ("wait for me. If i find a good spot i can pick tali straight away I", "wait for me. If i find a good spot i can pick tali straight away I guess"),
+        ] {
+            let m = match_lines(&[l("A (Lux)", old)], &[l("A (Lux)", new)]);
+            assert_eq!(m.improved, [(0, new.to_string())], "{old}");
+        }
+        // ... reading noise behind the line is not.
+        for (old, new) in [
+            ("all", "all [censored] CHANB"),
+            ("bro", "bro [censored] N."),
+            ("lol", "lol V EflrriJ \u{2022}"),
+            ("lulu interrupt me perfect ahah", "lulu interrupt me perfect ahah 9"),
+            ("again just protec me", "again just protec me P"),
+            ("ggwp", "ggwp [censored] ywonwonka65"),
+        ] {
+            let m = match_lines(&[l("A (Lux)", old)], &[l("A (Lux)", new)]);
+            assert!(m.improved.is_empty(), "{new}");
+        }
     }
 
     #[test]
