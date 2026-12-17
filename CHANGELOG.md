@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-17
+
 ### Added
 - **Badges in the overlay:** a newly unlocked badge shows up for 15 seconds as a small picture on the right, next to the counts (name on hover); a level up as a gold dot with the new level.
 
@@ -100,7 +102,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.12...v1.0.0
 [0.1.0-beta.12]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.11...v0.1.0-beta.12
