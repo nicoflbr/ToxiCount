@@ -109,10 +109,10 @@ fn gallery() -> String {
         .collect();
     format!(
         "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-<title>ToxiCount</title><style>body{{margin:0;background:#0f1117;color:#e6e8ee;font:15px system-ui,sans-serif;padding:16px}}\
-h1{{color:#c8aa6e;font-size:20px;margin:0 0 4px}}p{{color:#8a90a2;margin:0 0 14px}}\
+<title>ToxiCount</title><style>body{{margin:0;background:#0b0d10;color:#f4f5f2;font:15px system-ui,sans-serif;padding:16px}}\
+h1{{font:italic 700 24px Bahnschrift,system-ui,sans-serif;color:#fff;margin:0 0 4px}}h1 b{{color:#7ef84b}}p{{color:#8b919c;margin:0 0 14px}}\
 .g{{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}}img{{width:100%;border-radius:8px;display:block}}</style></head>\
-<body><h1>ToxiCount</h1><p>Tap an image, then long-press it to save it to your phone.</p><div class=\"g\">{}</div></body></html>",
+<body><h1><b>Toxi</b>Count</h1><p>Tap an image, then long-press it to save it to your phone.</p><div class=\"g\">{}</div></body></html>",
         if tiles.is_empty() { "<p>No images yet.</p>".to_string() } else { tiles }
     )
 }

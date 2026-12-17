@@ -8,9 +8,7 @@ use crate::rater::{self, Choice, Status};
 use eframe::egui;
 use std::sync::{Arc, Mutex};
 
-const GOLD: egui::Color32 = egui::Color32::from_rgb(200, 170, 110);
-const GREEN: egui::Color32 = egui::Color32::from_rgb(63, 179, 127);
-const RED: egui::Color32 = egui::Color32::from_rgb(229, 83, 75);
+use crate::{BRAND as GREEN, GOLD, RED};
 const GREY: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
 
 /// A setup job: Claude Code with the player's own sign-in, checking the player's API key, or
@@ -416,7 +414,7 @@ impl eframe::App for Setup {
             ui.add_space(4.0);
         });
         egui::CentralPanel::default().show(ui, |ui| {
-            ui.label(egui::RichText::new("ToxiCount").strong().size(20.0).color(GOLD));
+            crate::brand_title(ui, 20.0);
             let step = match self.page {
                 Page::Rating => "Step 1 of 3",
                 Page::Leaderboard => "Step 2 of 3",

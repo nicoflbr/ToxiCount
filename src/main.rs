@@ -487,11 +487,21 @@ struct Overlay {
     click_through: bool,
 }
 
-const GREEN: egui::Color32 = egui::Color32::from_rgb(63, 179, 127);
-const RED: egui::Color32 = egui::Color32::from_rgb(229, 83, 75);
-const PURPLE: egui::Color32 = egui::Color32::from_rgb(193, 60, 255);
-const GREY: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
-const GOLD: egui::Color32 = egui::Color32::from_rgb(200, 170, 110);
+// Colors from the logo (same as the statistics page and the story cards).
+pub const BRAND: egui::Color32 = egui::Color32::from_rgb(126, 248, 75);
+pub const GOLD: egui::Color32 = egui::Color32::from_rgb(209, 173, 54);
+pub const POSITIVE: egui::Color32 = egui::Color32::from_rgb(69, 214, 230);
+pub const RED: egui::Color32 = egui::Color32::from_rgb(255, 77, 94);
+pub const GREY: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
+
+/// "Toxi" in brand green and "Count" in white, like the wordmark.
+pub fn brand_title(ui: &mut egui::Ui, size: f32) {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.label(egui::RichText::new("Toxi").strong().italics().size(size).color(BRAND));
+        ui.label(egui::RichText::new("Count").strong().italics().size(size).color(egui::Color32::WHITE));
+    });
+}
 
 impl eframe::App for Overlay {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
@@ -522,18 +532,18 @@ impl eframe::App for Overlay {
         }
 
         let frame = egui::Frame::new()
-            .fill(egui::Color32::from_rgba_unmultiplied(12, 14, 20, if in_game { 170 } else { 225 }))
+            .fill(egui::Color32::from_rgba_unmultiplied(11, 13, 16, if in_game { 170 } else { 225 }))
             .corner_radius(8.0)
             .inner_margin(10.0)
-            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(200, 170, 110, 90)));
+            .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(126, 248, 75, 80)));
 
         let response = frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(egui::RichText::new("ToxiCount").strong().color(GOLD));
+                brand_title(ui, 14.0);
                 // Status dot drawn by hand: the built-in fonts have no "●" glyph (showed as a box).
                 let (dot, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-                ui.painter().circle_filled(dot.center(), 4.0, if connected { GREEN } else { GREY });
+                ui.painter().circle_filled(dot.center(), 4.0, if connected { BRAND } else { GREY });
                 let phase = if phase.is_empty() { "Game not running" } else { phase.as_str() };
                 ui.label(egui::RichText::new(phase).color(GREY).small());
                 if let Some(level) = level {
@@ -548,7 +558,7 @@ impl eframe::App for Overlay {
                 counts_row(ui, c);
                 if let Some(t) = toxic {
                     let short: String = t.chars().take(42).collect();
-                    ui.label(egui::RichText::new(format!("Toxic: {short}")).color(PURPLE).small());
+                    ui.label(egui::RichText::new(format!("Toxic: {short}")).color(BRAND).small());
                 }
             } else if let Some((c, result)) = &last {
                 let label = match result.as_deref() {
@@ -612,9 +622,9 @@ impl eframe::App for Overlay {
 
 fn counts_row(ui: &mut egui::Ui, c: &store::Counts) {
     ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(format!("+{}", c.positive)).color(GREEN).size(20.0).strong());
+        ui.label(egui::RichText::new(format!("+{}", c.positive)).color(POSITIVE).size(20.0).strong());
         ui.label(egui::RichText::new(format!("-{}", c.negative)).color(RED).size(20.0).strong());
-        ui.label(egui::RichText::new(format!("Tox {}", c.toxic)).color(PURPLE).size(20.0).strong());
+        ui.label(egui::RichText::new(format!("Tox {}", c.toxic)).color(BRAND).size(20.0).strong());
         if c.pending > 0 {
             ui.label(egui::RichText::new(format!("{} pending", c.pending)).color(GREY).small());
         }
