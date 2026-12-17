@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-17
+
 ### Added
 - **Levels:** your collection earns experience (games, clean games, positive messages, insults, badges) and levels up from *Fresh Summoner* to *Chat Deity*. Shown on the statistics page, in the overlay and on the overall story card.
 - **24 fun badges** such as *Punching Bag*, *Tilt-Proof*, *It's Always the Jungler*, *Loser's Queue* and *Zen Master*, in four rarities.
@@ -90,7 +92,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.12...v1.0.0
 [0.1.0-beta.12]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.11...v0.1.0-beta.12
 [0.1.0-beta.11]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.10...v0.1.0-beta.11
