@@ -3,9 +3,9 @@ const BADGE_TIERS = [10, 20, 30, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 200
 const BADGE_GAME_TIERS = [1, 5, 10, 25, 50, 100, 250, 500, 1000];
 const BADGE_LANGUAGE_TIERS = [2, 3, 4, 5, 6, 8, 10, 15, 20, 30];
 const BADGE_KINDS = [
-  { kind: "insults", name: "Insults collected", short: "INSULTS", tiers: BADGE_TIERS, color: "#c13cff", value: p => p.insults },
-  { kind: "positive", name: "Positive messages", short: "POSITIVE", tiers: BADGE_TIERS, color: "#3fb37f", value: p => p.positive },
-  { kind: "games", name: "Games tracked", short: "GAMES", tiers: BADGE_GAME_TIERS, color: "#c8aa6e", value: p => p.games },
+  { kind: "insults", name: "Insults collected", short: "INSULTS", tiers: BADGE_TIERS, color: "#7ef84b", value: p => p.insults },
+  { kind: "positive", name: "Positive messages", short: "POSITIVE", tiers: BADGE_TIERS, color: "#45d6e6", value: p => p.positive },
+  { kind: "games", name: "Games tracked", short: "GAMES", tiers: BADGE_GAME_TIERS, color: "#d1ad36", value: p => p.games },
   { kind: "clean", name: "Clean games", short: "CLEAN", tiers: BADGE_GAME_TIERS, color: "#5fb4ff", value: p => p.clean },
   { kind: "languages", name: "Insult languages", short: "LANGUAGES", tiers: BADGE_LANGUAGE_TIERS, color: "#ff8a3d", value: p => p.languages },
 ];

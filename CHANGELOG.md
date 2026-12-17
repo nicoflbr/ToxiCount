@@ -4,6 +4,10 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+- **Story cards in the ToxiCount look:** logo and wordmark at the top, poison green, gold and black from the logo, angled labels and a faint drop in the background. Toxic is now green, positive cyan.
+- Badge colors follow the logo too: insults green, positive cyan, games gold.
+
 ## [1.1.0] - 2026-12-17
 
 ### Added

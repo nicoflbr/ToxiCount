@@ -9,6 +9,8 @@ const CARD: &str = include_str!("../web/card.html");
 const BADGES_JS: &str = include_str!("../web/badges.js");
 const INSULTS_JS: &str = include_str!("../web/insults.js");
 const FUN_JS: &str = include_str!("../web/fun.js");
+const LOGO_PNG: &[u8] = include_bytes!("../assets/logo.png");
+const WORDMARK_PNG: &[u8] = include_bytes!("../assets/wordmark-clear.png");
 
 pub fn start(port: u16, shared: Shared) {
     let server = match tiny_http::Server::http(("127.0.0.1", port)) {
@@ -199,6 +201,13 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             Err(e) => (format!("Phone sharing not available: {e}"), "text/plain; charset=utf-8", 503),
         };
         let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header("Content-Type", kind)));
+        return;
+    }
+
+    // Logo for the cards (images, so not in the text match below).
+    if let Some(png) = match path { "/logo.png" => Some(LOGO_PNG), "/wordmark.png" => Some(WORDMARK_PNG), _ => None } {
+        let response = tiny_http::Response::from_data(png).with_header(header("Content-Type", "image/png"));
+        let _ = request.respond(response);
         return;
     }
 
