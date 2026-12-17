@@ -509,30 +509,26 @@ fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
     }
 }
 
-/// One quiet row: small badge pictures (level as a gold dot) and the names.
-/// Short pop-in at the start, fade-out at the end.
+/// The newly unlocked badges as small pictures (a level up as a gold dot), drawn right to left
+/// in a right-aligned layout. Names on hover. Short pop-in at the start, fade-out at the end.
 fn badge_notice(ui: &mut egui::Ui, n: &engine::BadgeNotice, icons: &[egui::TextureHandle]) {
-    const SIDE: f32 = 30.0;
+    const SIDE: f32 = 40.0;
     let age = n.since.elapsed().as_secs_f32();
     let fade = ((NOTICE_SECS - age) / 1.0).clamp(0.0, 1.0);
     let pop = 0.6 + 0.4 * (1.0 - (1.0 - (age / 0.3).min(1.0)).powi(3));
     let side = SIDE * pop;
-    ui.add_space(2.0);
-    ui.horizontal(|ui| {
-        ui.set_min_height(SIDE);
-        ui.spacing_mut().item_spacing.x = 4.0;
-        for t in icons {
-            ui.add(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(side, side))).tint(egui::Color32::WHITE.gamma_multiply(fade)));
-        }
-        if let Some(level) = n.level_up {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
-            ui.painter().circle_filled(rect.center(), side * 0.42, GOLD.gamma_multiply(fade));
-            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, level.to_string(),
-                egui::FontId::proportional(side * 0.45), egui::Color32::from_rgb(11, 13, 16).gamma_multiply(fade));
-        }
-        ui.add_space(4.0);
-        ui.add(egui::Label::new(egui::RichText::new(&n.text).color(egui::Color32::WHITE.gamma_multiply(fade)).small()).wrap());
-    });
+    ui.spacing_mut().item_spacing.x = 2.0;
+    if let Some(level) = n.level_up {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), side * 0.4, GOLD.gamma_multiply(fade));
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, level.to_string(),
+            egui::FontId::proportional(side * 0.42), egui::Color32::from_rgb(11, 13, 16).gamma_multiply(fade));
+        response.on_hover_text(&n.text);
+    }
+    for t in icons.iter().rev() {
+        ui.add(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(side, side))).tint(egui::Color32::WHITE.gamma_multiply(fade)))
+            .on_hover_text(&n.text);
+    }
 }
 
 // Colors from the logo (same as the statistics page and the story cards).
@@ -602,25 +598,6 @@ impl eframe::App for Overlay {
                 }
             });
 
-            if let Some((c, toxic)) = &current {
-                counts_row(ui, c);
-                if let Some(t) = toxic {
-                    let short: String = t.chars().take(42).collect();
-                    ui.label(egui::RichText::new(format!("Toxic: {short}")).color(BRAND).small());
-                }
-            } else if let Some((c, result)) = &last {
-                let label = match result.as_deref() {
-                    Some("win") => "Last game: win",
-                    Some("loss") => "Last game: loss",
-                    Some("cancelled") => "Last game: cancelled",
-                    _ => "Last game",
-                };
-                ui.label(egui::RichText::new(label).color(GREY).small());
-                counts_row(ui, c);
-            } else {
-                ui.label(egui::RichText::new("Waiting for the next game").color(GREY).small());
-            }
-
             if let Some(n) = &badge {
                 if self.notice_icons.as_ref().map(|(since, _)| *since) != Some(n.since) {
                     let textures = n
@@ -630,7 +607,6 @@ impl eframe::App for Overlay {
                         .collect();
                     self.notice_icons = Some((n.since, textures));
                 }
-                badge_notice(ui, n, self.notice_icons.as_ref().map(|(_, t)| t.as_slice()).unwrap_or(&[]));
                 // Smooth pop-in and fade-out.
                 let age = n.since.elapsed().as_secs_f32();
                 if age < 2.0 || age > NOTICE_SECS - 1.2 {
@@ -639,6 +615,35 @@ impl eframe::App for Overlay {
             } else if self.notice_icons.is_some() {
                 self.notice_icons = None;
             }
+
+            // Counts on the left, newly unlocked badges on the right next to them.
+            ui.horizontal(|ui| {
+                ui.vertical(|ui| {
+                    if let Some((c, toxic)) = &current {
+                        counts_row(ui, c);
+                        if let Some(t) = toxic {
+                            let short: String = t.chars().take(30).collect();
+                            ui.label(egui::RichText::new(format!("Toxic: {short}")).color(BRAND).small());
+                        }
+                    } else if let Some((c, result)) = &last {
+                        let label = match result.as_deref() {
+                            Some("win") => "Last game: win",
+                            Some("loss") => "Last game: loss",
+                            Some("cancelled") => "Last game: cancelled",
+                            _ => "Last game",
+                        };
+                        ui.label(egui::RichText::new(label).color(GREY).small());
+                        counts_row(ui, c);
+                    } else {
+                        ui.label(egui::RichText::new("Waiting for the next game").color(GREY).small());
+                    }
+                });
+                if let Some(n) = &badge {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        badge_notice(ui, n, self.notice_icons.as_ref().map(|(_, t)| t.as_slice()).unwrap_or(&[]));
+                    });
+                }
+            });
 
             let notice = if rating_status.contains("paused") || rating_status.contains("not found") {
                 Some((rating_status.as_str(), RED))
