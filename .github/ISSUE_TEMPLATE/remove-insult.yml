@@ -1,0 +1,15 @@
+name: Remove an insult from the world list
+description: You wrote an insult that appears in "Most original insults in the world" and want it gone
+title: "Remove insult from world list"
+labels: [removal]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The text will be deleted from the world list. You do not need to say who you are.
+  - type: input
+    id: text
+    attributes:
+      label: The insult as shown on the list
+    validations:
+      required: true

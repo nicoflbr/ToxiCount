@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security issue
+    url: https://github.com/nicoflbr/ToxiCount/security/advisories/new
+    about: Please report security problems privately.
+  - name: Documentation
+    url: https://github.com/nicoflbr/ToxiCount#documentation
+    about: Setup, rating, configuration and troubleshooting.

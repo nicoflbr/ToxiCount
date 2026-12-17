@@ -1,0 +1,97 @@
+# Changelog
+
+All notable changes to ToxiCount. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+## [1.0.0] - 2026-12-17
+
+First stable release.
+
+### Added
+- Ignored pings are listed per game and can be turned back into messages.
+- Riot Games notice in the setup, on the statistics page and in the README.
+- `THIRD_PARTY_LICENSES.txt` with the licenses of all included crates and fonts, installed and in the zip.
+- Release files come with `SHA256SUMS.txt`.
+
+### Changed
+- World list of the most original insults: no longer shows who shared an insult or when; an insult appears only 3 days after it was first shared; removal requests through an issue form.
+- Leaderboard server: IP addresses only as a keyed hash, no request logs.
+- Privacy notice extended (Cloudflare as processor, retention, legal basis).
+- New README and documentation in `docs/`.
+
+### Fixed
+- Reading noise is no longer appended when a stored chat line is read again in full (for example `all [censored] CHANB`).
+- `--ocr-replay` handles histories over several days.
+
+## [0.1.0-beta.12] - 2026-12-17
+### Changed
+- Claude only through your own API key or your own Claude Code sign-in; ToxiCount no longer stores a Claude token and removes the one stored by beta.10 and beta.11.
+- Player names are replaced by placeholders before anything goes to Claude.
+- New local model version (`nicoflbr/toxicount-qwen4b:v5`), trained on more Claude Sonnet labels.
+### Fixed
+- System messages appended to chat lines are split off.
+
+## [0.1.0-beta.11] - 2026-12-16
+### Added
+- Privacy notice in the setup and `PRIVACY.md`.
+- Logo for the exe, windows, installer and statistics page.
+
+## [0.1.0-beta.10] - 2026-12-16
+### Added
+- The setup installs everything it needs: Claude Code with sign-in, or Ollama with the model.
+- Uninstalling removes what the setup installed, on request.
+
+## [0.1.0-beta.9] - 2026-12-16
+### Added
+- Witty jabs that are not toxic get an originality score.
+### Fixed
+- Recognition fixes from real games.
+
+## [0.1.0-beta.8] - 2026-12-15
+### Added
+- Originality score for insults, top 10 most original, and the 5 most original insults in the world.
+
+## [0.1.0-beta.7] - 2026-12-14
+### Added
+- Chat channel and teams are passed to the rating (sabotage in all chat is toxic).
+### Fixed
+- Recognition fixes from real games.
+
+## [0.1.0-beta.6] - 2026-12-14
+### Changed
+- World leaderboard harder to cheat.
+
+## [0.1.0-beta.5] - 2026-12-14
+### Added
+- Windows installer and uninstaller.
+
+## [0.1.0-beta.4] - 2026-12-13
+### Added
+- Local rating with Ollama and the fine-tuned model, setup window, local fallback, correction buttons, world leaderboard.
+
+## [0.1.0-beta.3] - 2026-12-12
+### Added
+- Game adapters (League as the first), languages badge.
+
+## [0.1.0-beta.2] - 2026-12-12
+### Changed
+- Own messages are not counted; better duplicate and leaked-text filtering; rating with sender and context.
+
+## [0.1.0-beta.1] - 2026-12-12
+First public beta: overlay, statistics page, badges, story cards, autostart with League.
+
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.12...v1.0.0
+[0.1.0-beta.12]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.11...v0.1.0-beta.12
+[0.1.0-beta.11]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.10...v0.1.0-beta.11
+[0.1.0-beta.10]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.9...v0.1.0-beta.10
+[0.1.0-beta.9]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.8...v0.1.0-beta.9
+[0.1.0-beta.8]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.7...v0.1.0-beta.8
+[0.1.0-beta.7]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.6...v0.1.0-beta.7
+[0.1.0-beta.6]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.5...v0.1.0-beta.6
+[0.1.0-beta.5]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.4...v0.1.0-beta.5
+[0.1.0-beta.4]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.3...v0.1.0-beta.4
+[0.1.0-beta.3]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.2...v0.1.0-beta.3
+[0.1.0-beta.2]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.1...v0.1.0-beta.2
+[0.1.0-beta.1]: https://github.com/nicoflbr/ToxiCount/releases/tag/v0.1.0-beta.1

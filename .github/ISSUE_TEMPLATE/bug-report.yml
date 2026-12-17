@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work or a message was read wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please never paste your API key or anything from `config.json`.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to reproduce
+      placeholder: "1. Start a game in borderless mode\n2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: ToxiCount version
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: rating
+    attributes:
+      label: Rating
+      options:
+        - Local model (Ollama)
+        - Claude with API key
+        - Claude with subscription
+        - Not relevant
+  - type: input
+    id: setup
+    attributes:
+      label: Windows version, screen resolution and scaling, game language
+      placeholder: "Windows 11, 2560x1440 at 125 %, English"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Drag in `Documents\ToxiCount\log.txt`. For wrong or cut-off chat texts, set `"ocr_debug": true` in `config.json`, play a game and add `ocr_history.txt` too. It contains the chat of your games: remove what you do not want to share.
