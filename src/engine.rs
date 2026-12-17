@@ -24,6 +24,8 @@ pub struct State {
     pub badge_notice: Option<(String, Instant)>,
     /// Set by a statistics reset, so the badge loop starts counting from zero again.
     pub badges_reset: bool,
+    /// Level of the player's collection, for the overlay (set by the badge loop).
+    pub level: Option<u64>,
     /// Own player name from the game adapter, to recognize own messages in the OCR chat.
     pub own_name: String,
     /// Characters of the running match with their side, empty if unknown.
@@ -118,31 +120,57 @@ pub fn all_games_live(shared: &Shared) -> Vec<Game> {
     games
 }
 
-/// Checks every 10 seconds for newly unlocked badges: hint in the overlay and badge image.
+/// Checks every 10 seconds for newly unlocked badges, fun badges and level ups: hint in the
+/// overlay and a badge image.
 pub fn badge_loop(port: u16, shared: Shared) {
+    use crate::achievements;
     // Keep the high-water mark: counts can drop for a moment (OCR correction, re-rating),
     // a badge only counts once.
-    let mut before = crate::badges::progress(&all_games_live(&shared));
+    let games = all_games_live(&shared);
+    let mut before = crate::badges::progress(&games);
+    let mut fun_before: std::collections::BTreeSet<&'static str> =
+        achievements::unlocked(&games, &achievements::load_extras()).into_keys().collect();
+    let mut level_before = achievements::level(&games, &achievements::unlocked(&games, &achievements::load_extras())).level;
+    shared.lock().unwrap().level = Some(level_before);
     loop {
         std::thread::sleep(Duration::from_secs(10));
-        let now = crate::badges::progress(&all_games_live(&shared));
+        let games = all_games_live(&shared);
+        let now = crate::badges::progress(&games);
+        let fun_now = achievements::unlocked(&games, &achievements::load_extras());
+        let level_now = achievements::level(&games, &fun_now).level;
         if std::mem::take(&mut shared.lock().unwrap().badges_reset) {
             before = now;
+            fun_before.extend(fun_now.keys());
+            level_before = level_now;
+            shared.lock().unwrap().level = Some(level_now);
             continue;
         }
         let new = crate::badges::newly_unlocked(&before, &now);
         before = before.max(&now);
-        if new.is_empty() {
+        let new_fun: Vec<&'static achievements::Def> =
+            fun_now.keys().filter(|id| !fun_before.contains(*id)).filter_map(|id| achievements::def(id)).collect();
+        fun_before.extend(fun_now.keys());
+        let level_up = level_now > level_before;
+        level_before = level_before.max(level_now);
+        shared.lock().unwrap().level = Some(level_before);
+        if new.is_empty() && new_fun.is_empty() && !level_up {
             continue;
         }
-        let text = new.iter().map(|b| b.text()).collect::<Vec<_>>().join(" · ");
+        let mut parts: Vec<String> = new.iter().map(|b| b.text()).collect();
+        // No emoji here: the overlay font has none.
+        parts.extend(new_fun.iter().map(|d| format!("{}{}", d.name, if d.secret { " (secret!)" } else { "" })));
+        if level_up {
+            parts.push(format!("Level up! Level {level_before}, {}", achievements::title(level_before)));
+        }
+        let text = parts.join(" · ");
         log(&format!("Badge unlocked: {text}"));
         shared.lock().unwrap().badge_notice = Some((text, Instant::now()));
         let dir = crate::image::dir().join("badges");
         let _ = std::fs::create_dir_all(&dir);
-        for b in new {
-            let file = format!("toxicount_badge_{}.png", b.id());
-            if let Err(e) = crate::image::render(port, &format!("badge={}", b.id()), &dir.join(&file)) {
+        let ids = new.iter().map(|b| b.id()).chain(new_fun.iter().map(|d| format!("fun-{}", d.id)));
+        for id in ids {
+            let file = format!("toxicount_badge_{id}.png");
+            if let Err(e) = crate::image::render(port, &format!("badge={id}"), &dir.join(&file)) {
                 log(&format!("Badge image failed ({file}): {e}"));
             }
         }

@@ -8,6 +8,7 @@ const PAGE: &str = include_str!("../web/index.html");
 const CARD: &str = include_str!("../web/card.html");
 const BADGES_JS: &str = include_str!("../web/badges.js");
 const INSULTS_JS: &str = include_str!("../web/insults.js");
+const FUN_JS: &str = include_str!("../web/fun.js");
 
 pub fn start(port: u16, shared: Shared) {
     let server = match tiny_http::Server::http(("127.0.0.1", port)) {
@@ -83,6 +84,14 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
             }
         };
         let _ = request.respond(tiny_http::Response::from_string(body).with_status_code(status).with_header(header("Content-Type", "text/plain; charset=utf-8")));
+        return;
+    }
+
+    // A secret found on the page (Konami code, April 1): POST with the custom header (see reset).
+    if path == "/api/secret" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "secret");
+        let ok = *request.method() == tiny_http::Method::Post && own && param(query, "id").is_some_and(crate::achievements::add_extra);
+        let _ = request.respond(tiny_http::Response::from_string(if ok { "ok" } else { "forbidden" }).with_status_code(if ok { 200 } else { 403 }));
         return;
     }
 
@@ -197,6 +206,7 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
         "/" => (PAGE.to_string(), "text/html; charset=utf-8", 200),
         "/badges.js" => (BADGES_JS.to_string(), "text/javascript; charset=utf-8", 200),
         "/insults.js" => (INSULTS_JS.to_string(), "text/javascript; charset=utf-8", 200),
+        "/fun.js" => (FUN_JS.to_string(), "text/javascript; charset=utf-8", 200),
         "/api/data" => (data(shared, None, None), "application/json; charset=utf-8", 200),
         // Embed the data directly, so Edge does not have to wait for requests for the screenshot.
         "/card" => {
@@ -215,7 +225,13 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
 fn data(shared: &Shared, selected: Option<&str>, badge: Option<&str>) -> String {
     let running = shared.lock().unwrap().current.as_ref().map(|g| g.id.clone());
     let games = crate::engine::all_games_live(shared);
-    serde_json::json!({ "running": running, "games": games, "selected": selected, "badge": badge }).to_string()
+    let unlocked = crate::achievements::unlocked(&games, &crate::achievements::load_extras());
+    let level = crate::achievements::level(&games, &unlocked);
+    serde_json::json!({
+        "running": running, "games": games, "selected": selected, "badge": badge,
+        "fun": crate::achievements::DEFS, "unlocked": unlocked, "level": level,
+    })
+    .to_string()
 }
 
 /// Path to Microsoft Edge, if installed.

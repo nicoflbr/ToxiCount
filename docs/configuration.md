@@ -43,6 +43,7 @@ Each command writes its result to `check.txt` in the data folder.
 | `toxicount.exe --setup-run claude` / `local` | Runs **Set up Claude** or **Install local model** in the console and prints each step |
 | `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` through the same steps as a live game and shows which messages would be counted. Set `TOXICOUNT_OWN_NAME` to your Riot name to filter your own messages |
 | `toxicount.exe --prompt-dump <eval.json> <prompts.json>` | Writes the exact rating prompts for a set of test cases, to compare rating models |
+| `toxicount.exe --level` | Your level, where the XP come from, and all unlocked fun and secret badges |
 | `toxicount.exe --leaderboard-leave` | Leaves the world leaderboard and deletes your data there (used by the uninstaller) |
 | `toxicount.exe --install-autostart` / `--remove-autostart` | Turns the autostart with League on or off |
 

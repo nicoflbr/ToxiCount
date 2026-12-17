@@ -59,6 +59,21 @@
   .medals { display: flex; flex-wrap: wrap; gap: 6px; align-items: flex-end; min-height: 74px; }
   .medal { cursor: pointer; border-radius: 8px; padding: 2px; } .medal:hover { background: #232838; }
   .goal { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .level { display: flex; gap: 22px; align-items: center; }
+  .level .num { font-size: 44px; font-weight: 800; color: var(--accent); line-height: 1; min-width: 74px; text-align: center; }
+  .level .num small { display: block; font-size: 11px; font-weight: 600; letter-spacing: 2px; color: var(--muted); }
+  .level .info { flex: 1; } .level .title { font-size: 18px; font-weight: 600; }
+  .level .bar { height: 12px; margin: 8px 0 4px; } .level .src { font-size: 12px; color: var(--muted); }
+  .fun { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-top: 12px; }
+  .fun .item { display: flex; gap: 10px; align-items: center; background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; }
+  .fun .item.on { cursor: pointer; } .fun .item.on:hover { background: #1f2330; }
+  .fun .item b { display: block; font-size: 13px; } .fun .item span { font-size: 11px; color: var(--muted); }
+  .fun .item.off b { color: var(--muted); } .fun .item svg { flex-shrink: 0; }
+  #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--accent); color: var(--text); border-radius: 10px; padding: 12px 18px; max-width: 520px; display: none; z-index: 20; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+  .confetti { position: fixed; top: -20px; font-size: 22px; z-index: 30; pointer-events: none; animation: fall linear forwards; }
+  @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
+  body.april { --pos: #c13cff; --tox: #3fb37f; }
+  header h1 { cursor: default; user-select: none; }
   .world { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 12px; }
   .world table td { padding: 4px 6px; } .world tr.me td { color: var(--accent); }
   input.name { background: #14171f; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font: inherit; }
@@ -70,6 +85,11 @@
 <body>
 <header><h1>ToxiCount</h1><span id="status"></span></header>
 <main>
+  <section>
+    <h2>Your level</h2>
+    <div class="card level" id="level"></div>
+  </section>
+
   <section>
     <h2>All games <a class="button" href="/api/export" data-export>Export PNG (story)</a> <a class="button" href="#" id="phone">Images on phone</a> <a class="button danger" href="#" id="reset">Reset statistics</a></h2>
     <div class="tiles" id="overall"></div>
@@ -104,6 +124,8 @@
   <section>
     <h2>Badges</h2>
     <div class="badges" id="badges"></div>
+    <h2 id="fun-head">Fun and secret badges</h2>
+    <div class="fun" id="fun"></div>
   </section>
 
   <section>
@@ -131,7 +153,9 @@
   <p class="muted" style="font-size:11px;margin:24px 0 8px">ToxiCount isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
 </main>
 <div id="share"><div class="card" id="share-content"></div></div>
+<div id="toast"></div>
 <script src="/badges.js"></script>
+<script src="/fun.js"></script>
 <script src="/insults.js"></script>
 <script>
 let data = { games: [], running: null };
@@ -262,6 +286,31 @@ function drawBadges() {
       <div class="bar"><div style="width:${100 * value / next}%;background:${k.color}"></div></div>` : `<div class="goal">All badges unlocked</div>`;
     const list = k.kind === "languages" && p.languageList.length ? ` (${esc(p.languageList.join(", "))})` : "";
     return `<div class="card"><b>${k.name}</b><div class="value">${value} so far${list} · ${unlocked.length}/${k.tiers.length} badges</div><div class="medals">${medals}</div>${goal}</div>`;
+  }).join("");
+}
+
+function drawLevel() {
+  const lv = data.level;
+  if (!lv) return;
+  const next = lv.needed - lv.into;
+  document.getElementById("level").innerHTML = `<div class="num"><small>LEVEL</small>${lv.level}</div>
+    <div class="info"><div class="title">${esc(lv.title)}</div>
+      <div class="bar"><div style="width:${100 * lv.into / lv.needed}%;background:var(--accent)"></div></div>
+      <div class="src">${lv.into} / ${lv.needed} XP, ${next} to level ${lv.level + 1} · ${lv.xp} XP in total</div>
+      <div class="src" title="Where your experience comes from">${lv.sources.map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</div></div>`;
+}
+
+function drawFun() {
+  const defs = data.fun || [], have = defs.filter(d => funUnlocked(data, d.id)).length;
+  document.getElementById("fun-head").textContent = `Fun and secret badges (${have}/${defs.length})`;
+  document.getElementById("fun").innerHTML = defs.map(d => {
+    const on = funUnlocked(data, d.id), hidden = d.secret && !on;
+    const game = on && data.unlocked[d.id] ? data.games.find(g => g.id === data.unlocked[d.id]) : null;
+    const name = hidden ? "???" : d.name, desc = hidden ? d.hint : d.desc;
+    const when = game ? ` · ${dateTime(game.start_ms)}` : "";
+    return `<div class="item ${on ? "on" : "off"}" ${on ? `data-badge="fun-${d.id}" title="Click to share"` : `title="${esc(desc)}"`}>
+      ${funSvg(d, 54, on ? "on" : hidden ? "secret" : "locked")}
+      <div><b>${esc(name)}</b><span>${esc(desc)}${on ? ` · ${FUN_RARITY[d.rarity][0]}${when}` : ""}</span></div></div>`;
   }).join("");
 }
 
@@ -491,7 +540,72 @@ async function worldAction(kind, on) {
   loadWorld();
 }
 
-function draw() { overall(); trend(); compare(); topInsults(); drawBadges(); list(); detail(); }
+function draw() { drawLevel(); overall(); trend(); compare(); topInsults(); drawBadges(); drawFun(); list(); detail(); }
+
+// ---- Easter eggs ----
+function toast(html, ms = 6000) {
+  const t = document.getElementById("toast");
+  t.innerHTML = html; t.style.display = "block";
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.style.display = "none", ms);
+}
+function confetti(chars = ["🎉", "✨", "🧂", "💜", "🤡"]) {
+  for (let i = 0; i < 60; i++) {
+    const c = document.createElement("div");
+    c.className = "confetti"; c.textContent = chars[i % chars.length];
+    c.style.left = Math.random() * 100 + "vw"; c.style.animationDuration = 2 + Math.random() * 3 + "s"; c.style.animationDelay = Math.random() * 0.8 + "s";
+    document.body.appendChild(c); setTimeout(() => c.remove(), 6000);
+  }
+}
+async function secret(id) {
+  const r = await fetch("/api/secret?id=" + id, { method: "POST", headers: { "X-ToxiCount": "secret" } });
+  if (r.ok) load();
+}
+// The Konami code.
+const KONAMI = ["ArrowUp", "ArrowUp", "ArrowDown", "ArrowDown", "ArrowLeft", "ArrowRight", "ArrowLeft", "ArrowRight", "b", "a"];
+let konami = 0;
+document.addEventListener("keydown", e => {
+  if (e.target.tagName === "INPUT") return;
+  konami = e.key === KONAMI[konami] ? konami + 1 : e.key === KONAMI[0] ? 1 : 0;
+  if (konami === KONAMI.length) {
+    konami = 0; confetti(["🎮", "⬆️", "⬇️", "🅰️", "🅱️"]);
+    toast("<b>Cheat code accepted.</b> +30 lives. Your teammates still have 0.");
+    secret("konami");
+  }
+});
+// Clicking the title a few times: a fun fact about your collection.
+let titleClicks = 0;
+function funFact() {
+  const msgs = data.games.flatMap(g => g.messages.filter(m => !m.own && m.rating && m.rating !== "ping"));
+  if (!msgs.length) return "Play a game first, the chat has secrets to tell.";
+  const words = msgs.reduce((n, m) => n + m.text.split(/\s+/).filter(Boolean).length, 0);
+  const system = /filtered a message|zero-tolerance|asking for assistance|has been slain/i;
+  const toxic = msgs.filter(m => m.toxic), longest = msgs.filter(m => !system.test(m.text)).reduce((a, m) => m.text.length > a.text.length ? m : a, msgs[0]);
+  const filler = new Set(["the", "you", "and", "are", "your", "for", "this", "that", "with", "censored", "not", "have", "just", "can", "but", "all", "too", "was"]);
+  const top = {}; for (const m of toxic) for (const w of m.text.toLowerCase().match(/[a-zäöüß]{3,}/g) || []) if (!filler.has(w)) top[w] = (top[w] || 0) + 1;
+  const fav = Object.entries(top).sort((a, b) => b[1] - a[1])[0];
+  const caps = msgs.filter(m => /[A-Z]{4,}/.test(m.text) && m.text === m.text.toUpperCase()).length;
+  const facts = [
+    `You have read <b>${words}</b> words of chat. That is about <b>${Math.max(1, Math.round(words / 250))}</b> pages of a novel nobody asked for.`,
+    `The longest message you received had <b>${longest.text.length}</b> characters: <i>${esc(longest.text.slice(0, 90))}${longest.text.length > 90 ? "..." : ""}</i>`,
+    fav ? `The most popular word in your insults is <b>${esc(fav[0])}</b> (${fav[1]} times). Creative people, these players.` : `Nobody has insulted you yet. Suspicious.`,
+    `<b>${caps}</b> messages were written in all caps. The caps lock key thanks them for their service.`,
+    `Only <b>${toxic.length}</b> of ${msgs.length} messages were toxic. That is ${Math.round(100 * (1 - toxic.length / msgs.length))} % of the chat being fine. Humanity is not lost.`,
+  ];
+  return facts[Math.floor(Math.random() * facts.length)];
+}
+document.querySelector("header h1").addEventListener("click", () => {
+  if (++titleClicks >= 5) { titleClicks = 0; toast("💡 " + funFact(), 9000); }
+});
+// April 1: everything purple is love today.
+{
+  const d = new Date();
+  if (d.getMonth() === 3 && d.getDate() === 1) {
+    document.body.classList.add("april");
+    document.querySelector("header h1").textContent = "LoveCount";
+    setTimeout(() => toast("🃏 <b>April Fools!</b> Today the toxic messages are green and the nice ones purple. Nobody will notice."), 1500);
+    secret("april-fools");
+  }
+}
 
 async function load() {
   try {

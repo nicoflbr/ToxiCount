@@ -68,7 +68,7 @@ function badgeSvg(kind, tier, size, locked = false) {
     <path d="M62 150 L36 236 L72 214 L92 240 L104 160Z" fill="${dark}"/><path d="M138 150 L164 236 L128 214 L108 240 L96 160Z" fill="${dark}"/>
     <circle cx="100" cy="98" r="92" fill="${light}"/><circle cx="100" cy="98" r="80" fill="${dark}"/>
     <circle cx="100" cy="98" r="72" fill="#14171f"/><circle cx="100" cy="98" r="64" fill="none" stroke="${light}" stroke-width="2" stroke-dasharray="3 7"/>
-    <text x="100" y="${98 + fs * 0.32}" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" font-size="${fs}" fill="${locked ? "#5d636d" : k.color}">${num}</text>
-    <text x="100" y="146" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="700" font-size="${k.short.length > 8 ? 11 : 13}" letter-spacing="${k.short.length > 8 ? 1.5 : 2}" fill="${locked ? "#5d636d" : light}">${k.short}</text>
+    <text x="100" y="${98 + fs * 0.32}" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="800" style="font-size:${fs}px;fill:${locked ? "#5d636d" : k.color}">${num}</text>
+    <text x="100" y="146" text-anchor="middle" font-family="Segoe UI, sans-serif" font-weight="700" letter-spacing="${k.short.length > 8 ? 1.5 : 2}" style="font-size:${k.short.length > 8 ? 11 : 13}px;fill:${locked ? "#5d636d" : light}">${k.short}</text>
   </svg>`;
 }

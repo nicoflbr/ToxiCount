@@ -18,6 +18,7 @@
   .pill { display: inline-block; margin-top: 28px; padding: 8px 30px; border-radius: 30px; font-size: 34px; font-weight: 700; align-self: flex-start; }
   .win { background: #1c3a2c; color: var(--pos); } .loss { background: #3d1f1e; color: var(--neg); }
   .other { background: #2a2e3a; color: var(--text); }
+  .pill.level { background: #3a3220; color: var(--accent); margin-top: 14px; }
   .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; margin-top: 50px; }
   .stat { background: var(--card); border: 1px solid var(--border); border-radius: 28px; padding: 34px 36px; }
   .stat .v { font-size: 118px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
@@ -56,6 +57,7 @@
 <div id="content"></div>
 <script src="/badges.js"></script>
 <script src="/insults.js"></script>
+<script src="/fun.js"></script>
 <script>
 const DATA = /*DATA*/null;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -93,8 +95,10 @@ const footer = right => `<div class="spacer"></div><footer><span>ToxiCount · Lo
 
 function gameCard(g) {
   const c = count([g]);
-  const unlocked = badgesInGame(DATA.games, g.id);
-  const badgeRow = unlocked.length ? `<div class="new-badges">${unlocked.slice(0, 4).map(b => badgeSvg(b.kind, b.tier, 64)).join("")}<span class="t">Badge${unlocked.length > 1 ? "s" : ""} unlocked: ${unlocked.map(b => badgeText(b.kind, b.tier)).join(", ")}</span></div>` : "";
+  const unlocked = badgesInGame(DATA.games, g.id), fun = funInGame(DATA, g.id);
+  const icons = [...unlocked.map(b => badgeSvg(b.kind, b.tier, 64)), ...fun.map(d => funSvg(d, 64))].slice(0, 4);
+  const names = [...unlocked.map(b => badgeText(b.kind, b.tier)), ...fun.map(d => esc(d.name))];
+  const badgeRow = names.length ? `<div class="new-badges">${icons.join("")}<span class="t">Badge${names.length > 1 ? "s" : ""} unlocked: ${names.join(", ")}</span></div>` : "";
   const pill = { win: ["Victory", "win"], loss: ["Defeat", "loss"] }[g.result] || [g.result === "cancelled" ? "Cancelled" : "Game", "other"];
   const duration = g.end_ms ? Math.round((g.end_ms - g.start_ms) / 60000) + " min" : "";
   return `<div class="logo">Toxi<b>Count</b></div>
@@ -103,7 +107,7 @@ function gameCard(g) {
     <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(c.messages, "messages read", "")}</div>
     ${share(c)}
     ${badgeRow}
-    ${insultLists([g], unlocked.length ? 2 : 3, "No toxic messages. Clean game!")}
+    ${insultLists([g], names.length ? 2 : 3, "No toxic messages. Clean game!")}
     ${footer("Game card")}`;
 }
 
@@ -114,14 +118,29 @@ function overallCard(games) {
   const since = real.length ? "since " + day(real[0].start_ms) : "";
   return `<div class="logo">Toxi<b>Count</b></div>
     <div class="sub">All games ${since}</div>
-    <span class="pill other">${real.length} ${real.length === 1 ? "game" : "games"} · ${wins}W ${losses}L</span>
+    <span class="pill other">${real.length} ${real.length === 1 ? "game" : "games"} · ${wins}W ${losses}L</span>${DATA.level ? ` <span class="pill level">Level ${DATA.level.level} · ${esc(DATA.level.title)}</span>` : ""}
     <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(real.length ? (c.toxic / real.length).toFixed(1) : "-", "toxic per game", "tox")}</div>
     ${share(c)}
     ${insultLists(real, 3, "No toxic messages yet.")}
     ${footer("Overall stats")}`;
 }
 
+function funCard(id) {
+  const d = funDef(DATA, id), when = (DATA.unlocked || {})[id];
+  const game = when ? DATA.games.find(g => g.id === when) : null;
+  const [rarity, color] = FUN_RARITY[d.rarity];
+  return `<div class="logo">Toxi<b>Count</b></div>
+    <div class="kicker">${d.secret ? "Secret badge found" : "Badge unlocked"}</div>
+    <div class="badge-big">${funSvg(d, 520)}
+      <div class="title">${esc(d.name)}</div>
+      <div class="rank" style="color:${color}">${rarity}${d.secret ? " · secret" : ""}</div>
+      <div class="when">${esc(d.desc)}</div>
+      <div class="when">${game ? "Unlocked " + day(game.start_ms) : ""}${DATA.level ? `${game ? " · " : ""}Level ${DATA.level.level}` : ""}</div></div>
+    ${footer("Badge")}`;
+}
+
 function badgeCard(id) {
+  if (id.startsWith("fun-")) return funCard(id.slice(4));
   const [kind, t] = id.split("-"), tier = Number(t), k = badgeKind(kind);
   const [rank, color] = badgeRank(kind, tier), value = k.value(badgeProgress(DATA.games));
   const game = badgeUnlockedIn(DATA.games, kind, tier), next = k.tiers.find(x => x > tier);

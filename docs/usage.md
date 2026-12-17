@@ -51,6 +51,29 @@ ToxiCount serves the exported images in your local network (port 8772, `phone_en
 
 Each tier is a badge (bronze, silver, gold, platinum, diamond). The overlay announces new badges, a badge image is saved to `images\badges`, and the statistics page shows all badges; click one to export it.
 
+### Fun and secret badges
+
+One-off badges for odd moments: a game with 5 toxic messages (*Punching Bag*), a win despite 3 toxic messages (*Tilt-Proof*), someone blaming the jungle (*It's Always the Jungler*), 3 losses in a row (*Loser's Queue*), 3 clean games in a row (*Zen Master*) and 19 more. Each has a rarity: common, rare, epic or legendary.
+
+16 more are secret: the statistics page shows them as "???" with a riddle until you find one. Some happen in games, a few outside of them. No spoilers here.
+
+## Level
+
+Your collection earns experience and levels up:
+
+| Source | XP |
+|---|---|
+| Game tracked | 20 |
+| Clean game | 20 |
+| Positive message | 2 |
+| Insult collected | 3 |
+| Milestone badge | 100 |
+| Fun or secret badge | 50 (common), 100 (rare), 200 (epic), 400 (legendary) |
+
+Level 2 needs 200 XP, and each level after that 100 XP more than the one before. Titles go from *Fresh Summoner* through *Salt Collector*, *Tilt Analyst* and *Toxicity Professor* up to *Chat Deity* at level 50. The level is shown at the top of the statistics page, in the overlay and on the overall story card; the overlay announces level ups. `toxicount.exe --level` writes your level and all unlocked fun badges to `check.txt`.
+
+*Reset statistics* also resets the level and the badges found in games.
+
 ## World leaderboard (opt-in)
 
 The statistics page has a **World leaderboard** section: most insults collected, highest positive share (from 20 games), longest streak of clean games and most positive messages this week.

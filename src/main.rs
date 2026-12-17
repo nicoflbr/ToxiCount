@@ -4,6 +4,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adapters;
+mod achievements;
 mod badges;
 mod claude;
 mod config;
@@ -379,6 +380,21 @@ fn check_mode(mode: &str, cfg: &config::Config) {
             }
         }
         // Checks the connection to the League client.
+        // Level and fun badges from the stored games.
+        "--level" => {
+            let games = store::all_games();
+            let unlocked = achievements::unlocked(&games, &achievements::load_extras());
+            let lv = achievements::level(&games, &unlocked);
+            out += &format!("Level {} ({}), {} XP, {}/{} to the next level\n", lv.level, lv.title, lv.xp, lv.into, lv.needed);
+            for (label, xp) in &lv.sources {
+                out += &format!("  {label}: {xp}\n");
+            }
+            out += &format!("{} of {} fun and secret badges:\n", unlocked.len(), achievements::DEFS.len());
+            for (id, game) in &unlocked {
+                let d = achievements::def(id).unwrap();
+                out += &format!("  {} {} ({:?}) in {}\n", d.icon, d.name, d.rarity, game.as_deref().unwrap_or("-"));
+            }
+        }
         "--client-test" => match adapters::league::lcu::league_folder(&cfg.league_folder) {
             None => out += "League folder not found\n",
             Some(f) => {
@@ -486,7 +502,7 @@ impl eframe::App for Overlay {
         let ctx = ui.ctx().clone();
         ctx.request_repaint_after(Duration::from_millis(500));
 
-        let (phase, in_game, connected, ocr_status, rating_status, current, last, badge) = {
+        let (phase, in_game, connected, ocr_status, rating_status, current, last, badge, level) = {
             let s = self.shared.lock().unwrap();
             (
                 s.phase.clone(),
@@ -497,6 +513,7 @@ impl eframe::App for Overlay {
                 s.current.as_ref().map(|g| (g.counts(), last_toxic(g))),
                 s.last.as_ref().map(|g| (g.counts(), g.result.clone())),
                 s.badge_notice.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(15)).map(|(b, _)| b.clone()),
+                s.level,
             )
         };
         if in_game != self.click_through {
@@ -519,6 +536,12 @@ impl eframe::App for Overlay {
                 ui.painter().circle_filled(dot.center(), 4.0, if connected { GREEN } else { GREY });
                 let phase = if phase.is_empty() { "Game not running" } else { phase.as_str() };
                 ui.label(egui::RichText::new(phase).color(GREY).small());
+                if let Some(level) = level {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(format!("Lv {level}")).color(GOLD).small().strong())
+                            .on_hover_text(format!("Level {level}: {}", achievements::title(level)));
+                    });
+                }
             });
 
             if let Some((c, toxic)) = &current {
@@ -541,7 +564,8 @@ impl eframe::App for Overlay {
             }
 
             if let Some(b) = &badge {
-                ui.label(egui::RichText::new(format!("Badge unlocked: {b}")).color(GOLD).strong());
+                let label = if b.starts_with("Level up") { b.clone() } else { format!("Unlocked: {b}") };
+                ui.label(egui::RichText::new(label).color(GOLD).strong());
             }
 
             let notice = if rating_status.contains("paused") || rating_status.contains("not found") {

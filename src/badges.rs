@@ -53,6 +53,9 @@ impl Badge {
 
 /// Valid badge id ("insults-50" etc.), so only known values end up in URLs.
 pub fn valid_id(id: &str) -> bool {
+    if let Some(fun) = id.strip_prefix("fun-") {
+        return crate::achievements::def(fun).is_some();
+    }
     let Some((kind, tier)) = id.split_once('-') else { return false };
     let Ok(tier) = tier.parse::<u64>() else { return false };
     match kind {
@@ -95,6 +98,11 @@ pub fn progress(games: &[Game]) -> Progress {
     }
     p.languages = languages.len() as u64;
     p
+}
+
+/// Number of milestone badges reached with this progress.
+pub fn unlocked_count(p: &Progress) -> usize {
+    newly_unlocked(&Progress::default(), p).len()
 }
 
 /// Badges unlocked between two progress values.

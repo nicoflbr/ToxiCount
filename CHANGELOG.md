@@ -4,6 +4,15 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- **Levels:** your collection earns experience (games, clean games, positive messages, insults, badges) and levels up from *Fresh Summoner* to *Chat Deity*. Shown on the statistics page, in the overlay and on the overall story card.
+- **24 fun badges** such as *Punching Bag*, *Tilt-Proof*, *It's Always the Jungler*, *Loser's Queue* and *Zen Master*, in four rarities.
+- **16 secret badges** shown as "???" with a riddle until you find them.
+- Easter eggs on the statistics page. Some are documented, some are not.
+
+### Fixed
+- The numbers in the milestone medals on the statistics page were drawn tiny.
+
 ## [1.0.0] - 2026-12-17
 
 First stable release.

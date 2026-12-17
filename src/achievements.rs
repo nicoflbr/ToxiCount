@@ -1,0 +1,498 @@
+//! Fun badges, secret badges (easter eggs) and the level of the player's collection.
+//!
+//! The milestone badges (`badges.rs`) count up; these are one-off achievements found in
+//! single games, streaks or odd moments. Secret ones are shown as "???" with a hint until
+//! they are unlocked. Everything is computed from the game files, plus `extras.json` for
+//! the few found outside of games (the Konami code on the statistics page, April 1).
+
+use crate::store::{Game, Rating};
+use chrono::{Datelike, TimeZone, Timelike};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Rarity {
+    Common,
+    Rare,
+    Epic,
+    Legendary,
+}
+
+impl Rarity {
+    pub fn xp(self) -> u64 {
+        match self {
+            Rarity::Common => 50,
+            Rarity::Rare => 100,
+            Rarity::Epic => 200,
+            Rarity::Legendary => 400,
+        }
+    }
+}
+
+#[derive(Serialize, Debug)]
+pub struct Def {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub icon: &'static str,
+    /// What it takes (shown once unlocked, or always for badges that are not secret).
+    pub desc: &'static str,
+    /// Riddle shown instead of the name and description while a secret badge is locked.
+    pub hint: &'static str,
+    pub secret: bool,
+    pub rarity: Rarity,
+}
+
+const fn fun(id: &'static str, name: &'static str, icon: &'static str, desc: &'static str, rarity: Rarity) -> Def {
+    Def { id, name, icon, desc, hint: "", secret: false, rarity }
+}
+const fn secret(id: &'static str, name: &'static str, icon: &'static str, desc: &'static str, hint: &'static str, rarity: Rarity) -> Def {
+    Def { id, name, icon, desc, hint, secret: true, rarity }
+}
+
+use Rarity::*;
+
+pub const DEFS: &[Def] = &[
+    // In a single game.
+    fun("good-sport", "Good Sport", "🤝", "3 or more \"gg\" or \"wp\" from others in one game", Common),
+    fun("wholesome-lobby", "Wholesome Lobby", "🌸", "5 positive messages and nothing negative or toxic in one game", Rare),
+    fun("silent-treatment", "Silent Treatment", "🤐", "A whole game in which nobody else typed a word", Rare),
+    fun("punching-bag", "Punching Bag", "🥊", "5 toxic messages in one game", Rare),
+    fun("main-character", "Main Character", "🎬", "3 different players were toxic in one game", Rare),
+    fun("tilt-proof", "Tilt-Proof", "🧘", "Won a game with 3 or more toxic messages", Rare),
+    fun("humbled", "Humbled", "🙃", "Lost a game in which an enemy said \"ez\"", Common),
+    fun("jungle-diff", "It's Always the Jungler", "🌲", "Someone blamed the jungle", Common),
+    fun("report-magnet", "Report Magnet", "📝", "3 calls to \"report\" in one game", Common),
+    fun("ff-enthusiasts", "Surrender Enthusiasts", "🏳️", "3 calls to surrender in one game", Common),
+    fun("chatroom", "Chatroom Simulator", "💬", "60 messages from others in one game", Rare),
+    fun("ping-pong", "Ping Pong", "🏓", "40 automated pings in one game", Common),
+    fun("tower-of-babel", "Tower of Babel", "🗼", "Insults in 3 languages in one game", Epic),
+    fun("poet", "Poet Laureate", "📜", "Received an insult with an originality of 9 or 10", Epic),
+    fun("marathon", "Marathon", "⏳", "A game that lasted 50 minutes or more", Rare),
+    fun("speedrun", "Speedrun", "⚡", "A finished game shorter than 20 minutes", Common),
+    fun("night-owl", "Night Owl", "🦉", "Started a game between midnight and 5 am", Common),
+    fun("early-bird", "Early Bird", "🐦", "Started a game between 5 and 8 am", Common),
+    // Across games.
+    fun("hot-streak", "On Fire", "🔥", "3 wins in a row", Rare),
+    fun("losers-queue", "Loser's Queue", "💀", "3 losses in a row (it's not you, it's them)", Common),
+    fun("zen-master", "Zen Master", "☯️", "3 clean games in a row", Epic),
+    fun("one-trick", "One-Trick Pony", "🐴", "25 games with the same champion", Epic),
+    fun("champion-ocean", "Champion Ocean", "🌊", "Games with 10 different champions", Rare),
+    fun("collector", "Curator", "🖼️", "50 different insults in your collection", Epic),
+    // Secret.
+    secret("nice", "Nice.", "😏", "Exactly 69 messages in one game", "A number some people find funny.", Rare),
+    secret("leet", "1337", "🕶️", "1337 messages read in total", "Elite numbers.", Epic),
+    secret("over-9000", "It's Over 9000!", "📈", "More than 9000 messages read in total", "What does the scouter say?", Legendary),
+    secret("uno-reverse", "Uno Reverse", "🔄", "Someone answered with \"no u\"", "Return to sender.", Rare),
+    secret("caps-lock", "Caps Lock Cruise Control", "📢", "A toxic message in capitals with 15 or more letters", "LOUD.", Rare),
+    secret("novelist", "Novelist", "📚", "A negative message with 25 words or more", "Someone had a lot to say.", Rare),
+    secret("broken-record", "Broken Record", "💿", "The same player sent the same text 3 times in one game", "...and again. And again.", Common),
+    secret("groundhog-day", "Groundhog Day", "🦫", "The same insult in 3 different games", "Haven't I heard this before?", Epic),
+    secret("fourth-wall", "Breaking the Fourth Wall", "🧱", "Someone in the chat called someone toxic", "They noticed.", Rare),
+    secret("clown-fiesta", "Clown Fiesta", "🤡", "Someone called someone a clown", "Honk honk.", Common),
+    secret("lobby-unanimous", "Lobby Unanimous", "🗳️", "5 different players were toxic in one game", "Everyone agreed on something.", Legendary),
+    secret("midnight", "Midnight Gamer", "🌙", "A game that started on one day and ended on the next", "Started one day, ended another.", Rare),
+    secret("unlucky", "Unlucky", "🐈‍⬛", "Played on a Friday the 13th", "Check the calendar.", Epic),
+    secret("festive-flame", "Festive Flame", "🎄", "Insulted on Christmas or New Year", "Peace on earth? Not in this lobby.", Epic),
+    secret("konami", "Up Up Down Down", "🎮", "Entered the Konami code on the statistics page", "A code older than League.", Epic),
+    secret("april-fools", "Fooled", "🃏", "Opened the statistics on April 1", "Nothing is what it seems on one day a year.", Epic),
+];
+
+pub fn def(id: &str) -> Option<&'static Def> {
+    DEFS.iter().find(|d| d.id == id)
+}
+
+/// Unlocked achievements: id and the game it was first reached in (none for extras).
+pub type Unlocked = BTreeMap<&'static str, Option<String>>;
+
+fn words(text: &str) -> Vec<String> {
+    text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(|w| w.to_lowercase()).collect()
+}
+
+fn has_word(text: &str, list: &[&str]) -> bool {
+    words(text).iter().any(|w| list.contains(&w.as_str()))
+}
+
+/// Older versions sometimes glued a system message onto a chat line: never count those as
+/// long or loud messages.
+fn system_text(text: &str) -> bool {
+    let t = text.to_lowercase();
+    ["filtered a message", "zero-tolerance", "is asking for assistance", "has been slain", "is on a rampage"].iter().any(|s| t.contains(s))
+}
+
+fn local(ms: i64) -> Option<chrono::DateTime<chrono::Local>> {
+    chrono::Local.timestamp_millis_opt(ms).single()
+}
+
+fn finished(g: &Game) -> bool {
+    g.end_ms.is_some() && matches!(g.result.as_deref(), Some("win") | Some("loss"))
+}
+
+/// Everything unlocked so far. `extras` are the ids found outside of games.
+pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
+    let mut out = Unlocked::new();
+    fn hit(id: &'static str, game: &Game, out: &mut Unlocked) {
+        out.entry(id).or_insert_with(|| Some(game.id.clone()));
+    }
+    let (mut total, mut wins, mut losses, mut clean_run) = (0u64, 0u32, 0u32, 0u32);
+    let mut champions: HashMap<String, u32> = HashMap::new();
+    let mut insults: BTreeSet<String> = BTreeSet::new();
+    let mut insult_games: HashMap<String, BTreeSet<String>> = HashMap::new();
+    for g in games {
+        if g.result.as_deref() == Some("cancelled") {
+            continue;
+        }
+        let others: Vec<_> = g.messages.iter().filter(|m| !m.own).collect();
+        let pings = others.iter().filter(|m| m.rating == Some(Rating::Ping)).count();
+        let real: Vec<_> = others.iter().filter(|m| m.rating != Some(Rating::Ping)).collect();
+        let toxic: Vec<_> = real.iter().filter(|m| m.toxic).collect();
+        let positive = real.iter().filter(|m| m.rating == Some(Rating::Positive)).count();
+        let negative = real.iter().filter(|m| m.rating == Some(Rating::Negative)).count();
+        let toxic_senders: BTreeSet<_> = toxic.iter().map(|m| m.sender.as_str()).collect();
+        let count_word = |list: &[&str]| real.iter().filter(|m| has_word(&m.text, list)).count();
+        let win = g.result.as_deref() == Some("win");
+        let loss = g.result.as_deref() == Some("loss");
+
+        if count_word(&["gg", "wp", "ggwp", "ggs", "gj"]) >= 3 {
+            hit("good-sport", g, &mut out);
+        }
+        if positive >= 5 && negative == 0 && toxic.is_empty() {
+            hit("wholesome-lobby", g, &mut out);
+        }
+        if finished(g) && real.is_empty() {
+            hit("silent-treatment", g, &mut out);
+        }
+        if toxic.len() >= 5 {
+            hit("punching-bag", g, &mut out);
+        }
+        if toxic_senders.len() >= 3 {
+            hit("main-character", g, &mut out);
+        }
+        if toxic_senders.len() >= 5 {
+            hit("lobby-unanimous", g, &mut out);
+        }
+        if win && toxic.len() >= 3 {
+            hit("tilt-proof", g, &mut out);
+        }
+        if loss && real.iter().any(|m| m.team == "enemy" && has_word(&m.text, &["ez", "ezz", "ezpz"])) {
+            hit("humbled", g, &mut out);
+        }
+        let jungle = ["jungle", "jungler", "jg", "jgl", "jngl", "jung"];
+        if real.iter().any(|m| (m.toxic || m.rating == Some(Rating::Negative)) && has_word(&m.text, &jungle)) {
+            hit("jungle-diff", g, &mut out);
+        }
+        if count_word(&["report", "reported", "reporting", "reprot", "reporrt"]) >= 3 {
+            hit("report-magnet", g, &mut out);
+        }
+        if count_word(&["ff", "ff15", "surrender", "ffs15"]) >= 3 {
+            hit("ff-enthusiasts", g, &mut out);
+        }
+        if real.len() >= 60 {
+            hit("chatroom", g, &mut out);
+        }
+        if real.len() == 69 {
+            hit("nice", g, &mut out);
+        }
+        if pings >= 40 {
+            hit("ping-pong", g, &mut out);
+        }
+        let languages: BTreeSet<_> = g.messages.iter().filter_map(|m| m.insult_language()).collect();
+        if languages.len() >= 3 {
+            hit("tower-of-babel", g, &mut out);
+        }
+        if toxic.iter().any(|m| m.originality.unwrap_or(0) >= 9 && !m.originality_local) {
+            hit("poet", g, &mut out);
+        }
+        if let (Some(start), Some(end)) = (local(g.start_ms), g.end_ms.and_then(local)) {
+            let minutes = (end - start).num_minutes();
+            if finished(g) && minutes >= 50 {
+                hit("marathon", g, &mut out);
+            }
+            if finished(g) && (8..20).contains(&minutes) {
+                hit("speedrun", g, &mut out);
+            }
+            if end.date_naive() != start.date_naive() {
+                hit("midnight", g, &mut out);
+            }
+        }
+        if let Some(start) = local(g.start_ms) {
+            match start.hour() {
+                0..=4 => hit("night-owl", g, &mut out),
+                5..=7 => hit("early-bird", g, &mut out),
+                _ => {}
+            }
+            if start.day() == 13 && start.weekday() == chrono::Weekday::Fri {
+                hit("unlucky", g, &mut out);
+            }
+            let festive = matches!((start.month(), start.day()), (12, 24..=26) | (12, 31) | (1, 1));
+            if festive && !toxic.is_empty() {
+                hit("festive-flame", g, &mut out);
+            }
+        }
+        if real.iter().any(|m| {
+            let t = format!(" {} ", words(&m.text).join(" "));
+            t.contains(" no u ") || t.contains(" uno reverse ") || t.contains(" no you ")
+        }) {
+            hit("uno-reverse", g, &mut out);
+        }
+        if toxic.iter().any(|m| {
+            let letters: Vec<char> = m.text.chars().filter(|c| c.is_alphabetic()).collect();
+            letters.len() >= 15 && letters.iter().all(|c| !c.is_lowercase()) && !system_text(&m.text)
+        }) {
+            hit("caps-lock", g, &mut out);
+        }
+        if real.iter().any(|m| (m.toxic || m.rating == Some(Rating::Negative)) && words(&m.text).len() >= 25 && !system_text(&m.text)) {
+            hit("novelist", g, &mut out);
+        }
+        let mut repeats: HashMap<(&str, String), u32> = HashMap::new();
+        for m in &real {
+            let key = words(&m.text).join(" ");
+            if !key.is_empty() {
+                *repeats.entry((m.sender.as_str(), key)).or_default() += 1;
+            }
+        }
+        if repeats.values().any(|&n| n >= 3) {
+            hit("broken-record", g, &mut out);
+        }
+        if real.iter().any(|m| has_word(&m.text, &["toxic", "toxicity"])) {
+            hit("fourth-wall", g, &mut out);
+        }
+        if real.iter().any(|m| has_word(&m.text, &["clown", "clowns", "clownery"])) {
+            hit("clown-fiesta", g, &mut out);
+        }
+
+        // Across games.
+        total += real.len() as u64;
+        if total >= 1337 {
+            hit("leet", g, &mut out);
+        }
+        if total > 9000 {
+            hit("over-9000", g, &mut out);
+        }
+        for m in &toxic {
+            if m.text == crate::store::FILTERED_TEXT {
+                continue;
+            }
+            let key = words(&m.text).join(" ");
+            if key.is_empty() {
+                continue;
+            }
+            insults.insert(key.clone());
+            insult_games.entry(key).or_default().insert(g.id.clone());
+        }
+        if insults.len() >= 50 {
+            hit("collector", g, &mut out);
+        }
+        if insult_games.values().any(|s| s.len() >= 3) {
+            hit("groundhog-day", g, &mut out);
+        }
+        if !g.champion.is_empty() {
+            *champions.entry(g.champion.clone()).or_default() += 1;
+            if champions.values().any(|&n| n >= 25) {
+                hit("one-trick", g, &mut out);
+            }
+            if champions.len() >= 10 {
+                hit("champion-ocean", g, &mut out);
+            }
+        }
+        if finished(g) {
+            (wins, losses) = if win { (wins + 1, 0) } else { (0, losses + 1) };
+            if wins >= 3 {
+                hit("hot-streak", g, &mut out);
+            }
+            if losses >= 3 {
+                hit("losers-queue", g, &mut out);
+            }
+            let c = g.counts();
+            let clean = c.toxic == 0 && c.pending == 0 && c.positive + c.negative + c.neutral > 0;
+            clean_run = if clean { clean_run + 1 } else { 0 };
+            if clean_run >= 3 {
+                hit("zen-master", g, &mut out);
+            }
+        }
+    }
+    for id in extras {
+        if let Some(d) = DEFS.iter().find(|d| d.id == id.as_str() && matches!(d.id, "konami" | "april-fools")) {
+            out.entry(d.id).or_insert(None);
+        }
+    }
+    out
+}
+
+// ---- Level ----
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Level {
+    pub level: u64,
+    pub title: &'static str,
+    /// Total experience.
+    pub xp: u64,
+    /// Experience within the current level and needed for the next one.
+    pub into: u64,
+    pub needed: u64,
+    /// Where the experience came from: (label, points).
+    pub sources: Vec<(&'static str, u64)>,
+}
+
+/// Experience for a level up from `level` to `level + 1`.
+pub fn step(level: u64) -> u64 {
+    200 + 100 * (level - 1)
+}
+
+pub const TITLES: &[(u64, &str)] = &[
+    (1, "Fresh Summoner"),
+    (3, "Chat Lurker"),
+    (5, "Salt Collector"),
+    (8, "Flame Spotter"),
+    (12, "Tilt Analyst"),
+    (16, "Salt Sommelier"),
+    (20, "Toxicity Professor"),
+    (25, "Keeper of the Chat"),
+    (30, "Grand Archivist of Flame"),
+    (40, "Unbothered Legend"),
+    (50, "Chat Deity"),
+];
+
+pub fn title(level: u64) -> &'static str {
+    TITLES.iter().rev().find(|(l, _)| level >= *l).map(|(_, t)| *t).unwrap_or("Fresh Summoner")
+}
+
+pub fn level(games: &[Game], unlocked: &Unlocked) -> Level {
+    let p = crate::badges::progress(games);
+    let tiers = crate::badges::unlocked_count(&p) as u64;
+    let fun: u64 = unlocked.keys().filter_map(|id| def(id)).map(|d| d.rarity.xp()).sum();
+    let sources = vec![
+        ("Games tracked", p.games * 20),
+        ("Clean games", p.clean * 20),
+        ("Positive messages", p.positive * 2),
+        ("Insults collected", p.insults * 3),
+        ("Milestone badges", tiers * 100),
+        ("Fun and secret badges", fun),
+    ];
+    let xp: u64 = sources.iter().map(|(_, v)| v).sum();
+    let (mut level, mut rest) = (1, xp);
+    while rest >= step(level) {
+        rest -= step(level);
+        level += 1;
+    }
+    Level { level, title: title(level), xp, into: rest, needed: step(level), sources }
+}
+
+// ---- Extras (found outside of games) ----
+
+fn extras_path() -> std::path::PathBuf {
+    crate::config::data_dir().join("extras.json")
+}
+
+pub fn load_extras() -> BTreeSet<String> {
+    std::fs::read_to_string(extras_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Records a secret found on the statistics page. Only the known ones are accepted.
+pub fn add_extra(id: &str) -> bool {
+    if !matches!(id, "konami" | "april-fools") {
+        return false;
+    }
+    if id == "april-fools" {
+        let today = chrono::Local::now();
+        if (today.month(), today.day()) != (4, 1) {
+            return false;
+        }
+    }
+    let mut set = load_extras();
+    if set.insert(id.to_string()) {
+        let _ = std::fs::write(extras_path(), serde_json::to_string(&set).unwrap_or_default());
+    }
+    true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::store::Message;
+
+    fn msg(sender: &str, text: &str, rating: Rating, toxic: bool) -> Message {
+        let mut g = Game::new("lol");
+        g.add(String::new(), 0, "ingame", sender.into(), text.into(), false);
+        let mut m = g.messages.pop().unwrap();
+        m.rating = Some(rating);
+        m.toxic = toxic;
+        m
+    }
+
+    fn game(id: &str, start: i64, minutes: i64, result: &str, messages: Vec<Message>) -> Game {
+        let mut g = Game::new("lol");
+        g.id = id.into();
+        g.start_ms = start;
+        g.end_ms = Some(start + minutes * 60_000);
+        g.result = Some(result.into());
+        g.champion = "Shaco".into();
+        g.messages = messages;
+        g
+    }
+
+    /// Tuesday 2026-12-15, 12:00 local time: no special day or hour.
+    fn noon() -> i64 {
+        chrono::Local.with_ymd_and_hms(2026, 12, 15, 12, 0, 0).unwrap().timestamp_millis()
+    }
+
+    #[test]
+    fn single_game_badges() {
+        let msgs = vec![
+            msg("A (Zed)", "jungle diff", Rating::Negative, false),
+            msg("B (Lux)", "no u", Rating::Neutral, false),
+            msg("C (Ahri)", "YOU ARE ALL TERRIBLE PLAYERS", Rating::Negative, true),
+            msg("A (Zed)", "report shaco", Rating::Negative, false),
+            msg("A (Zed)", "report shaco", Rating::Negative, false),
+            msg("A (Zed)", "report shaco", Rating::Negative, false),
+            msg("D (Jinx)", "what a clown", Rating::Negative, true),
+            msg("E (Vi)", "idiot", Rating::Negative, true),
+        ];
+        let u = unlocked(&[game("g1", noon(), 30, "win", msgs)], &BTreeSet::new());
+        for id in ["jungle-diff", "uno-reverse", "caps-lock", "report-magnet", "broken-record", "clown-fiesta", "main-character", "tilt-proof"] {
+            assert_eq!(u.get(id), Some(&Some("g1".to_string())), "{id}");
+        }
+        for id in ["punching-bag", "lobby-unanimous", "wholesome-lobby", "marathon", "speedrun", "konami"] {
+            assert!(!u.contains_key(id), "{id}");
+        }
+    }
+
+    #[test]
+    fn streaks_and_extras() {
+        let gg = || vec![msg("A (Zed)", "gg wp", Rating::Positive, false)];
+        let games: Vec<Game> = (0..3).map(|i| game(&format!("g{i}"), noon() + i * 3_600_000, 25, "loss", gg())).collect();
+        let mut extras = BTreeSet::new();
+        extras.insert("konami".to_string());
+        extras.insert("made-up".to_string());
+        let u = unlocked(&games, &extras);
+        assert_eq!(u.get("losers-queue"), Some(&Some("g2".to_string())));
+        assert_eq!(u.get("zen-master"), Some(&Some("g2".to_string())));
+        assert_eq!(u.get("konami"), Some(&None));
+        assert!(!u.contains_key("made-up") && !u.contains_key("hot-streak"));
+    }
+
+    #[test]
+    fn levels() {
+        assert_eq!((step(1), step(2), step(10)), (200, 300, 1100));
+        assert_eq!(title(1), "Fresh Summoner");
+        assert_eq!(title(9), "Flame Spotter");
+        assert_eq!(title(99), "Chat Deity");
+        let lv = level(&[], &Unlocked::new());
+        assert_eq!((lv.level, lv.xp, lv.into, lv.needed), (1, 0, 0, 200));
+        // One finished clean game with one positive message: 20 + 20 + 2 XP, plus the badges
+        // "1 game tracked" and "1 clean game" (200) and Zen Master is not reached yet.
+        let g = game("g1", noon(), 25, "win", vec![msg("A (Zed)", "nice", Rating::Positive, false)]);
+        let u = unlocked(std::slice::from_ref(&g), &BTreeSet::new());
+        let lv = level(&[g], &u);
+        assert_eq!(lv.xp, 242);
+        assert_eq!((lv.level, lv.into, lv.needed), (2, 42, 300));
+    }
+
+    #[test]
+    fn ids_unique_and_secrets_have_hints() {
+        let ids: BTreeSet<_> = DEFS.iter().map(|d| d.id).collect();
+        assert_eq!(ids.len(), DEFS.len());
+        assert!(DEFS.iter().filter(|d| d.secret).all(|d| !d.hint.is_empty()));
+        assert!(!add_extra("anything"));
+    }
+}
