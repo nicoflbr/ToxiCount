@@ -21,7 +21,7 @@ pub struct State {
     pub current: Option<Game>,
     pub last: Option<Game>,
     /// Most recently unlocked badges, for the hint in the overlay.
-    pub badge_notice: Option<(String, Instant)>,
+    pub badge_notice: Option<BadgeNotice>,
     /// Set by a statistics reset, so the badge loop starts counting from zero again.
     pub badges_reset: bool,
     /// Level of the player's collection, for the overlay (set by the badge loop).
@@ -44,6 +44,18 @@ pub fn reset_stats(shared: &Shared) -> Result<usize, String> {
     s.badges_reset = true;
     log(&format!("Statistics reset: {n} games archived"));
     Ok(n)
+}
+
+/// What the overlay shows after unlocking badges or a level.
+#[derive(Clone)]
+pub struct BadgeNotice {
+    /// Names joined with " · ", also written to the log.
+    pub text: String,
+    /// Small transparent PNGs of the new badges (missing if Edge could not draw them).
+    pub icons: Vec<std::path::PathBuf>,
+    /// New level, if the collection leveled up.
+    pub level_up: Option<u64>,
+    pub since: Instant,
 }
 
 pub type Shared = Arc<Mutex<State>>;
@@ -164,10 +176,28 @@ pub fn badge_loop(port: u16, shared: Shared) {
         }
         let text = parts.join(" · ");
         log(&format!("Badge unlocked: {text}"));
-        shared.lock().unwrap().badge_notice = Some((text, Instant::now()));
+        let ids: Vec<String> = new.iter().map(|b| b.id()).chain(new_fun.iter().map(|d| format!("fun-{}", d.id))).collect();
+        // Small pictures for the overlay first (quick), the story images after that.
+        let icon_dir = std::env::temp_dir().join("toxicount-icons");
+        let _ = std::fs::create_dir_all(&icon_dir);
+        let icons = ids
+            .iter()
+            .take(4)
+            .filter_map(|id| {
+                let file = icon_dir.join(format!("{id}.png"));
+                match crate::image::render_icon(port, id, &file) {
+                    Ok(()) => Some(file),
+                    Err(e) => {
+                        log(&format!("Badge icon failed ({id}): {e}"));
+                        None
+                    }
+                }
+            })
+            .collect();
+        let level_up = level_up.then_some(level_before);
+        shared.lock().unwrap().badge_notice = Some(BadgeNotice { text, icons, level_up, since: Instant::now() });
         let dir = crate::image::dir().join("badges");
         let _ = std::fs::create_dir_all(&dir);
-        let ids = new.iter().map(|b| b.id()).chain(new_fun.iter().map(|d| format!("fun-{}", d.id)));
         for id in ids {
             let file = format!("toxicount_badge_{id}.png");
             if let Err(e) = crate::image::render(port, &format!("badge={id}"), &dir.join(&file)) {

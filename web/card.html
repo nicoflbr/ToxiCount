@@ -20,6 +20,10 @@
     background: url("/logo.png") center / contain no-repeat; opacity: .04; transform: rotate(-12deg); }
   body::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 12px;
     background: linear-gradient(90deg, var(--brand) 0 78%, transparent 78% 80%, var(--gold) 80% 100%); }
+  body.icon { width: 192px; height: 192px; background: transparent; }
+  body.icon::before, body.icon::after { display: none; }
+  body.icon #content { padding: 0; display: block; }
+  body.icon svg { display: block; width: 192px; height: 192px; }
   #content { position: relative; display: flex; flex-direction: column; height: 100%; padding: 210px 76px 230px; }
   .brand { display: flex; align-items: center; gap: 22px; }
   .brand .icon { width: 116px; height: 116px; object-fit: contain; filter: drop-shadow(0 0 28px rgba(126,248,75,.35)); }
@@ -176,8 +180,18 @@ function badgeCard(id) {
     ${footer("Badge")}`;
 }
 
+// Just the badge on a transparent background, for the overlay notice (?icon=1).
+function badgeIcon(id, size) {
+  if (id.startsWith("fun-")) return funSvg(funDef(DATA, id.slice(4)), size);
+  const [kind, t] = id.split("-");
+  return badgeSvg(kind, Number(t), size);
+}
+
 const el = document.getElementById("content");
-if (DATA && DATA.badge) {
+if (DATA && DATA.badge && new URLSearchParams(location.search).has("icon")) {
+  document.body.className = "icon";
+  el.innerHTML = badgeIcon(DATA.badge, 192);
+} else if (DATA && DATA.badge) {
   el.innerHTML = badgeCard(DATA.badge);
 } else if (DATA && DATA.selected) {
   const g = DATA.games.find(x => x.id === DATA.selected);

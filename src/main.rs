@@ -108,7 +108,7 @@ fn main() -> eframe::Result<()> {
     eframe::run_native(
         "ToxiCount",
         options,
-        Box::new(move |_cc| Ok(Box::new(Overlay { shared, port: cfg.port, click_through: false }))),
+        Box::new(move |_cc| Ok(Box::new(Overlay { shared, port: cfg.port, click_through: false, notice_icons: None }))),
     )
 }
 
@@ -485,6 +485,54 @@ struct Overlay {
     port: u16,
     /// In game, mouse clicks pass through the overlay into the game.
     click_through: bool,
+    /// Badge pictures of the current notice, loaded once per notice (keyed by its time).
+    notice_icons: Option<(std::time::Instant, Vec<egui::TextureHandle>)>,
+}
+
+/// How long the badge notice stays in the overlay.
+const NOTICE_SECS: f32 = 15.0;
+
+/// Reads a PNG (8 bit, RGB or RGBA) into an egui image.
+fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut decoder = png::Decoder::new(file);
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let size = [info.width as usize, info.height as usize];
+    let data = &buf[..info.buffer_size()];
+    match info.color_type {
+        png::ColorType::Rgba => Some(egui::ColorImage::from_rgba_unmultiplied(size, data)),
+        png::ColorType::Rgb => Some(egui::ColorImage::from_rgb(size, data)),
+        _ => None,
+    }
+}
+
+/// One quiet row: small badge pictures (level as a gold dot) and the names.
+/// Short pop-in at the start, fade-out at the end.
+fn badge_notice(ui: &mut egui::Ui, n: &engine::BadgeNotice, icons: &[egui::TextureHandle]) {
+    const SIDE: f32 = 30.0;
+    let age = n.since.elapsed().as_secs_f32();
+    let fade = ((NOTICE_SECS - age) / 1.0).clamp(0.0, 1.0);
+    let pop = 0.6 + 0.4 * (1.0 - (1.0 - (age / 0.3).min(1.0)).powi(3));
+    let side = SIDE * pop;
+    ui.add_space(2.0);
+    ui.horizontal(|ui| {
+        ui.set_min_height(SIDE);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for t in icons {
+            ui.add(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(side, side))).tint(egui::Color32::WHITE.gamma_multiply(fade)));
+        }
+        if let Some(level) = n.level_up {
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+            ui.painter().circle_filled(rect.center(), side * 0.42, GOLD.gamma_multiply(fade));
+            ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, level.to_string(),
+                egui::FontId::proportional(side * 0.45), egui::Color32::from_rgb(11, 13, 16).gamma_multiply(fade));
+        }
+        ui.add_space(4.0);
+        ui.add(egui::Label::new(egui::RichText::new(&n.text).color(egui::Color32::WHITE.gamma_multiply(fade)).small()).wrap());
+    });
 }
 
 // Colors from the logo (same as the statistics page and the story cards).
@@ -522,7 +570,7 @@ impl eframe::App for Overlay {
                 s.rating_status.clone(),
                 s.current.as_ref().map(|g| (g.counts(), last_toxic(g))),
                 s.last.as_ref().map(|g| (g.counts(), g.result.clone())),
-                s.badge_notice.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(15)).map(|(b, _)| b.clone()),
+                s.badge_notice.as_ref().filter(|n| n.since.elapsed().as_secs_f32() < NOTICE_SECS).cloned(),
                 s.level,
             )
         };
@@ -573,9 +621,23 @@ impl eframe::App for Overlay {
                 ui.label(egui::RichText::new("Waiting for the next game").color(GREY).small());
             }
 
-            if let Some(b) = &badge {
-                let label = if b.starts_with("Level up") { b.clone() } else { format!("Unlocked: {b}") };
-                ui.label(egui::RichText::new(label).color(GOLD).strong());
+            if let Some(n) = &badge {
+                if self.notice_icons.as_ref().map(|(since, _)| *since) != Some(n.since) {
+                    let textures = n
+                        .icons
+                        .iter()
+                        .filter_map(|p| Some(ctx.load_texture(p.display().to_string(), load_png(p)?, egui::TextureOptions::LINEAR)))
+                        .collect();
+                    self.notice_icons = Some((n.since, textures));
+                }
+                badge_notice(ui, n, self.notice_icons.as_ref().map(|(_, t)| t.as_slice()).unwrap_or(&[]));
+                // Smooth pop-in and fade-out.
+                let age = n.since.elapsed().as_secs_f32();
+                if age < 2.0 || age > NOTICE_SECS - 1.2 {
+                    ctx.request_repaint_after(Duration::from_millis(16));
+                }
+            } else if self.notice_icons.is_some() {
+                self.notice_icons = None;
             }
 
             let notice = if rating_status.contains("paused") || rating_status.contains("not found") {

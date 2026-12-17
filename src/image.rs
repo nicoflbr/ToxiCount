@@ -24,24 +24,33 @@ static RENDERING: Mutex<()> = Mutex::new(());
 /// Creates a PNG in story format 1080 x 1920 (Instagram).
 /// `query` is "game=<id>", "all=1" or "badge=<id>".
 pub fn render(port: u16, query: &str, target: &Path) -> Result<(), String> {
+    render_sized(port, query, target, (1080, 1920), false)
+}
+
+/// Small picture of one badge on a transparent background, for the overlay notice.
+pub fn render_icon(port: u16, id: &str, target: &Path) -> Result<(), String> {
+    render_sized(port, &format!("badge={id}&icon=1"), target, (192, 192), true)
+}
+
+fn render_sized(port: u16, query: &str, target: &Path, size: (u32, u32), transparent: bool) -> Result<(), String> {
     let _lock = RENDERING.lock().unwrap_or_else(|e| e.into_inner());
     let edge = crate::server::edge_path().ok_or("Microsoft Edge not found")?;
     let shared = std::env::temp_dir().join("toxicount-edge");
-    match render_with(&edge, &shared, port, query, target) {
+    match render_with(&edge, &shared, port, query, target, size, transparent) {
         Ok(()) => Ok(()),
         Err(first) => {
             // The shared profile folder can be blocked (left over lock, another Edge with it).
             // A fresh folder for this one picture usually works; it is removed afterwards.
             crate::config::log(&format!("Image export: first try failed ({first}), retrying with a fresh Edge profile"));
             let fresh = std::env::temp_dir().join(format!("toxicount-edge-{}", std::process::id()));
-            let result = render_with(&edge, &fresh, port, query, target);
+            let result = render_with(&edge, &fresh, port, query, target, size, transparent);
             let _ = std::fs::remove_dir_all(&fresh);
             result.map_err(|e| format!("{e} (first try: {first})"))
         }
     }
 }
 
-fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path) -> Result<(), String> {
+fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path, size: (u32, u32), transparent: bool) -> Result<(), String> {
     let _ = std::fs::remove_file(target);
     let mut cmd = Command::new(edge);
     cmd.args([
@@ -50,9 +59,10 @@ fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path
         "--hide-scrollbars",
         "--no-first-run",
         "--force-device-scale-factor=1",
-        "--window-size=1080,1920",
         "--virtual-time-budget=3000",
     ])
+    .arg(format!("--window-size={},{}", size.0, size.1))
+    .args(transparent.then_some("--default-background-color=00000000"))
     .arg(format!("--user-data-dir={}", profile.display()))
     .arg(format!("--screenshot={}", target.display()))
     .arg(format!("http://127.0.0.1:{port}/card?{query}"));
