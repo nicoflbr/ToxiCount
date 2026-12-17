@@ -101,6 +101,8 @@ The statistics page has a **World leaderboard** section: most insults collected,
 
 The server is a small Cloudflare Worker in [`leaderboard/`](leaderboard/README.md) and runs at `https://toxicount-leaderboard.toxicount.workers.dev`; to use your own server, put its address into `leaderboard_url` in `config.json` (`off` turns the leaderboard off completely).
 
+Want to help test? See [TESTING.md](TESTING.md).
+
 ## Check modes (result in `check.txt` in the data folder)
 | Command | Checks |
 |---|---|
