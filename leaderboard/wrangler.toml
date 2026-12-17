@@ -2,6 +2,11 @@ name = "toxicount-leaderboard"
 main = "src/worker.js"
 compatibility_date = "2026-12-01"
 
+# No Workers Logs: request metadata (including client addresses) is not kept by Cloudflare.
+[observability]
+enabled = false
+# Secret (not in this file): IP_PEPPER, set with `npx wrangler secret put IP_PEPPER`.
+
 [[d1_databases]]
 binding = "DB"
 database_name = "toxicount"

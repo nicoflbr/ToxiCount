@@ -144,10 +144,15 @@ export function clampGame(g) {
 const utcDay = ms => new Date(ms).toISOString().slice(0, 10);
 
 /// Counts a request for `source` (address or player id) today; true when over `max`.
-/// Only a short hash of source and date is stored.
+/// Only a short keyed hash (HMAC with the secret IP_PEPPER) of source and date is stored, so the
+/// address cannot be recovered by trying all addresses.
 async function limited(env, source, max) {
   const day = new Date().toISOString().slice(0, 10);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(source + day));
+  const data = new TextEncoder().encode(source + day);
+  const digest = env.IP_PEPPER
+    ? await crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", new TextEncoder().encode(env.IP_PEPPER),
+        { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), data)
+    : await crypto.subtle.digest("SHA-256", data);
   const key = [...new Uint8Array(digest)].slice(0, 12).map(b => b.toString(16).padStart(2, "0")).join("");
   const row = await env.DB.prepare(
     "INSERT INTO limits (key, day, count) VALUES (?1, ?2, 1) ON CONFLICT(key) DO UPDATE SET count = count + 1 RETURNING count"

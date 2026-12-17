@@ -20,8 +20,10 @@ When you let the setup install Claude Code or the local model, it downloads the 
 ## World leaderboard (only if you join)
 - **Shared:** a display name you choose, a random id created on your PC, and per finished game: positive, negative and toxic counts, win or loss, the game and its start time. No Riot ID, no names of other players, no chat texts.
 - **Most original insults (separate choice):** up to 3 a day of the most original insults you received, as text with English translation and score, shown as "collected by <your display name>", never who wrote them. Before upload Claude checks each text and keeps back names, personal data, links and hate against groups; the server has a block list on top.
-- **Server:** Cloudflare Workers and D1 (Cloudflare, Inc.). Your IP address is used only to limit the number of requests: the server stores a short hash of address and date, not the address, and removes old counters. Cloudflare itself may process technical connection data: https://www.cloudflare.com/privacypolicy/
-- **Legal basis:** your consent (GDPR Art. 6(1)(a)), given when you join or turn on insult sharing.
+- **Server:** Cloudflare Workers and D1, run by Cloudflare, Inc. as processor under its data processing addendum (https://www.cloudflare.com/cloudflare-customer-dpa/). Data may be processed in the USA; Cloudflare relies on the EU-US Data Privacy Framework and, as fallback, standard contractual clauses. Workers Logs are turned off, so the server keeps no request logs. Cloudflare itself may process technical connection data: https://www.cloudflare.com/privacypolicy/
+- **Your IP address** is used only to limit the number of requests per day: the server stores a short keyed hash (with a secret key) of address and date, not the address, and regularly deletes the counters of past days.
+- **How long:** your entry, games and insults stay until you leave or stop sharing.
+- **Legal basis:** your consent (GDPR Art. 6(1)(a)), given when you join or turn on insult sharing; for limiting requests, the legitimate interest in protecting the server from abuse (Art. 6(1)(f)).
 - **Delete:** *Leave and delete my data* on the statistics page (or answer *Yes* when uninstalling) deletes your entry, games and insults online at once. *Stop and delete them online* removes only your shared insults.
 
 ## If your message appears on the leaderboard

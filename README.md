@@ -152,5 +152,8 @@ cargo test
 ```
 Installer: install [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`), then `installer\build.ps1` builds the exe and `target\installer\toxicount-<version>-setup.exe` (script: `installer\toxicount.iss`).
 
+## Legal
+ToxiCount isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.
+
 ## License
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). Licenses of the included Rust crates and fonts: [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt) (generated with `cargo about generate about.hbs -o THIRD_PARTY_LICENSES.txt`). The local model is based on Qwen3.5-4B (Apache License 2.0).

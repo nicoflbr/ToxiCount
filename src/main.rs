@@ -24,6 +24,10 @@ use engine::{Shared, State};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+/// Riot's required notice for products using its games (General Policies), shown in the setup
+/// window, on the statistics page and in the README.
+pub const RIOT_DISCLAIMER: &str = "ToxiCount isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
+
 fn main() -> eframe::Result<()> {
     unsafe {
         // Real pixels for the screen capture, also at 125 % / 150 % scaling.

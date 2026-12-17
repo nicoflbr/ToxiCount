@@ -437,6 +437,8 @@ impl eframe::App for Setup {
                     }
                     ui.add_space(6.0);
                     ui.label(egui::RichText::new("You can change everything later on the statistics page or with toxicount.exe --setup.").color(GREY));
+                    ui.add_space(10.0);
+                    ui.label(egui::RichText::new(crate::RIOT_DISCLAIMER).color(GREY).small());
                 }
             }
             if !self.message.is_empty() {

@@ -128,6 +128,7 @@
       <div class="card" id="detail"><div class="empty">Click a game in the list</div></div>
     </div>
   </section>
+  <p class="muted" style="font-size:11px;margin:24px 0 8px">ToxiCount isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
 </main>
 <div id="share"><div class="card" id="share-content"></div></div>
 <script src="/badges.js"></script>
@@ -281,16 +282,22 @@ function detail() {
   const toxic = g.messages.filter(m => m.toxic && !m.own);
   const chat = g.messages.filter(m => m.rating !== "ping"), pings = g.messages.length - chat.length;
   let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
-    <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? " · " + pings + " pings ignored" : ""}</span></p>`;
+    <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? ` · <a href="#" id="show-pings">${pings} pings ignored</a>` : ""}</span></p>`;
   if (toxic.length) {
     html += `<h2 style="margin-top:8px">Most original insults</h2>` + originalTable([g], "Not rated yet");
     html += `<h2 class="tox">Toxic messages</h2>` + toxic.map(m => message(m, g)).join("");
     html += `<h2>All messages</h2>`;
   }
   html += chat.length ? chat.map(m => message(m, g)).join("") : '<div class="empty">No messages</div>';
+  if (showPings && pings) {
+    html += `<h2>Ignored pings</h2>` + g.messages.filter(m => m.rating === "ping").map(m => message(m, g)).join("");
+  }
   html += `<p class="muted" style="font-size:12px">Wrong rating? Hover a message and pick the right one. Corrections are kept in Documents\\ToxiCount\\corrections.jsonl.</p>`;
   el.innerHTML = html;
 }
+
+// Pings are hidden from the message list; this shows them again, so a wrong "ping" can be undone.
+let showPings = false;
 
 const ratingName = (r, t) => t ? "toxic" : (r || "pending");
 
@@ -359,6 +366,7 @@ document.addEventListener("click", e => {
   const m = e.target.closest("[data-badge]");
   if (m) exportImage("/api/export?badge=" + m.dataset.badge, null);
   if (e.target.id === "share" || e.target.id === "share-close") { e.preventDefault(); document.getElementById("share").style.display = "none"; }
+  if (e.target.id === "show-pings") { e.preventDefault(); showPings = !showPings; detail(); }
   if (e.target.id === "phone") { e.preventDefault(); phoneGallery(); }
   if (e.target.id === "reset") { e.preventDefault(); resetStats(e.target); }
   if (e.target.id === "rating-rec") { e.preventDefault(); saveRating(JSON.parse(document.getElementById("rating").dataset.rec)); }
