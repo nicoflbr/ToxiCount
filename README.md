@@ -4,7 +4,7 @@
 ToxiCount reads the chat, rates every message and counts the positive, negative and toxic ones: live in game, after every game and across all your games.</p>
 
 <p align="center">
-  <a href="https://github.com/nicoflbr/ToxiCount/releases/latest"><img src="https://img.shields.io/github/v/release/nicoflbr/ToxiCount?label=download&color=2ea043" alt="Latest release"></a>
+  <a href="https://github.com/nicoflbr/ToxiCount/releases/latest"><img src="https://img.shields.io/github/v/release/nicoflbr/ToxiCount?label=download&color=2ea043&cacheSeconds=3600" alt="Latest release"></a>
   <a href="https://github.com/nicoflbr/ToxiCount/releases"><img src="https://img.shields.io/github/downloads/nicoflbr/ToxiCount/total?color=blue" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%20%7C%2011-0078D6" alt="Windows 10 and 11">
   <a href="https://github.com/nicoflbr/ToxiCount/actions/workflows/ci.yml"><img src="https://github.com/nicoflbr/ToxiCount/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
