@@ -188,6 +188,13 @@ pub fn badge_loop(port: u16, shared: Shared) {
         let text = parts.join(" · ");
         log(&format!("Badge unlocked: {text}"));
         let ids: Vec<String> = new.iter().map(|b| b.id()).chain(new_fun.iter().map(|d| format!("fun-{}", d.id))).collect();
+        // Waiting to be revealed after the game (cards to turn over).
+        let mut reveal = ids.clone();
+        reveal.extend(new_sets.iter().map(|s| format!("set-{}", s.id)));
+        if level_up {
+            reveal.push(format!("level-{level_before}"));
+        }
+        crate::reveal::add(&reveal);
         // Small pictures for the overlay first (quick), the story images after that.
         let icon_dir = std::env::temp_dir().join("toxicount-icons");
         let _ = std::fs::create_dir_all(&icon_dir);

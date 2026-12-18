@@ -16,6 +16,7 @@ mod leaderboard;
 mod ocr;
 mod phone;
 mod rater;
+mod reveal;
 mod server;
 mod setup;
 mod sound;
@@ -698,6 +699,20 @@ impl eframe::App for Overlay {
             if let Some((t, color)) = notice {
                 let short: String = t.chars().take(60).collect();
                 ui.label(egui::RichText::new(short).color(color).small());
+            }
+
+            // After the game: new badges wait to be revealed on the statistics page.
+            let waiting = if in_game { 0 } else { reveal::count() };
+            if waiting > 0 {
+                let pulse = 0.75 + 0.25 * (ctx.input(|i| i.time) as f32 * 3.0).sin();
+                let text = if waiting == 1 { "1 new badge: click to reveal".to_string() } else { format!("{waiting} new badges: click to reveal") };
+                let button = egui::Button::new(egui::RichText::new(text).strong().color(egui::Color32::from_rgb(11, 13, 16)))
+                    .fill(GOLD.gamma_multiply(pulse))
+                    .corner_radius(4.0);
+                if ui.add_sized([ui.available_width(), 24.0], button).clicked() {
+                    server::open_at(self.port, "#reveal");
+                }
+                ctx.request_repaint_after(Duration::from_millis(50));
             }
 
             if !in_game {

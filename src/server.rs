@@ -122,6 +122,22 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
         return;
     }
 
+    // Badges revealed on the page: POST {"ids": [...]} removes them from the waiting list.
+    if path == "/api/reveal/done" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "reveal");
+        let mut request = request;
+        let mut text = String::new();
+        let _ = std::io::Read::take(request.as_reader(), 8192).read_to_string(&mut text);
+        let ids: Vec<String> = serde_json::from_str::<serde_json::Value>(&text).ok()
+            .and_then(|v| serde_json::from_value(v["ids"].clone()).ok()).unwrap_or_default();
+        let ok = own && *request.method() == tiny_http::Method::Post;
+        if ok {
+            crate::reveal::done(&ids);
+        }
+        let _ = request.respond(tiny_http::Response::from_string(if ok { "ok" } else { "forbidden" }).with_status_code(if ok { 200 } else { 403 }));
+        return;
+    }
+
     // Choose a title (POST {"title"}, empty: follow the level) or turn the badge sound on and off
     // (POST {"badge_sound"}), with the custom header (see reset).
     if path == "/api/title" || path == "/api/sound" {
@@ -288,13 +304,21 @@ fn data(shared: &Shared, selected: Option<&str>, badge: Option<&str>) -> String 
     let unlocked = a::unlocked(&games, &a::load_extras());
     let level = a::level(&games, &unlocked);
     let finds = crate::leaderboard::settings().finds;
+    // Waiting to be revealed, with the chat line behind each fun badge.
+    let reveal: Vec<serde_json::Value> = crate::reveal::pending()
+        .into_iter()
+        .map(|id| {
+            let trigger = id.strip_prefix("fun-").and_then(|f| a::trigger(f, &games, &unlocked));
+            serde_json::json!({ "id": id, "trigger": trigger })
+        })
+        .collect();
     serde_json::json!({
         "running": running, "games": games, "selected": selected, "badge": badge,
         "fun": a::DEFS, "unlocked": unlocked, "level": level,
         "sets": a::SETS, "completed_sets": a::completed_sets(&unlocked).iter().map(|s| s.id).collect::<Vec<_>>(),
         "title": a::chosen_title(level.level, &unlocked), "titles": a::titles(level.level, &unlocked),
         "finds": finds, "pioneer_rank": crate::leaderboard::PIONEER_RANK,
-        "badge_sound": crate::config::read().badge_sound,
+        "badge_sound": crate::config::read().badge_sound, "reveal": reveal,
     })
     .to_string()
 }
@@ -311,7 +335,12 @@ pub fn edge_path() -> Option<&'static str> {
 
 /// Opens the statistics page in its own window (Edge app mode), otherwise in the default browser.
 pub fn open(port: u16) {
-    let url = format!("http://127.0.0.1:{port}/");
+    open_at(port, "");
+}
+
+/// Opens the statistics page at an anchor, e.g. "#reveal".
+pub fn open_at(port: u16, anchor: &str) {
+    let url = format!("http://127.0.0.1:{port}/{anchor}");
     if let Some(edge) = edge_path() {
         if std::process::Command::new(edge).arg(format!("--app={url}")).spawn().is_ok() {
             return;

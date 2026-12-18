@@ -320,6 +320,55 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
     out
 }
 
+/// The chat line behind a fun badge, for the reveal ("unlocked by: ..."): the message that
+/// fulfilled the rule in the game it was first reached in. None for badges that are not about
+/// one message (streaks, times, counts).
+pub fn trigger(id: &str, games: &[Game], unlocked: &Unlocked) -> Option<String> {
+    let game_id = unlocked.get(id)?.as_ref()?;
+    let g = games.iter().find(|g| &g.id == game_id)?;
+    let real: Vec<_> = g.messages.iter().filter(|m| !m.own && m.rating != Some(Rating::Ping)).collect();
+    let negative = |m: &&&crate::store::Message| m.toxic || m.rating == Some(Rating::Negative);
+    let loud = |m: &&&crate::store::Message| {
+        let letters: Vec<char> = m.text.chars().filter(|c| c.is_alphabetic()).collect();
+        m.toxic && letters.len() >= 15 && letters.iter().all(|c| !c.is_lowercase()) && !system_text(&m.text)
+    };
+    let found = match id {
+        "good-sport" => real.iter().find(|m| has_word(&m.text, &["gg", "wp", "ggwp", "ggs", "gj"])),
+        "humbled" => real.iter().find(|m| m.team == "enemy" && has_word(&m.text, &["ez", "ezz", "ezpz"])),
+        "jungle-diff" => real.iter().find(|m| negative(m) && has_word(&m.text, &["jungle", "jungler", "jg", "jgl", "jngl", "jung"])),
+        "report-magnet" => real.iter().find(|m| has_word(&m.text, &["report", "reported", "reporting", "reprot", "reporrt"])),
+        "ff-enthusiasts" => real.iter().find(|m| has_word(&m.text, &["ff", "ff15", "surrender", "ffs15"])),
+        "uno-reverse" => real.iter().find(|m| {
+            let t = format!(" {} ", words(&m.text).join(" "));
+            t.contains(" no u ") || t.contains(" uno reverse ") || t.contains(" no you ")
+        }),
+        "caps-lock" => real.iter().find(loud),
+        "novelist" => real.iter().find(|m| negative(m) && words(&m.text).len() >= 25 && !system_text(&m.text)),
+        "fourth-wall" => real.iter().find(|m| has_word(&m.text, &["toxic", "toxicity"])),
+        "clown-fiesta" => real.iter().find(|m| has_word(&m.text, &["clown", "clowns", "clownery"])),
+        "tower-of-babel" => real.iter().find(|m| m.toxic && m.translation.is_some()),
+        "broken-record" => {
+            let mut seen: HashMap<(&str, String), u32> = HashMap::new();
+            real.iter().find(|m| {
+                let n = seen.entry((m.sender.as_str(), words(&m.text).join(" "))).or_default();
+                *n += 1;
+                *n >= 3
+            })
+        }
+        // The most original insult of the game.
+        "poet" | "punching-bag" | "main-character" | "lobby-unanimous" | "tilt-proof" | "festive-flame" => real
+            .iter()
+            .filter(|m| m.toxic && m.text != crate::store::FILTERED_TEXT)
+            .max_by_key(|m| (m.originality.unwrap_or(0), m.time_ms)),
+        _ => None,
+    }?;
+    let text: String = found.text.chars().take(160).collect();
+    Some(match &found.translation {
+        Some(t) if t != &found.text => format!("{text} (EN: {})", t.chars().take(160).collect::<String>()),
+        _ => text,
+    })
+}
+
 // ---- Sets ----
 
 /// A group of fun badges. Completing it gives a title, a frame for the story cards and XP.
@@ -546,10 +595,17 @@ mod tests {
             msg("D (Jinx)", "what a clown", Rating::Negative, true),
             msg("E (Vi)", "idiot", Rating::Negative, true),
         ];
-        let u = unlocked(&[game("g1", noon(), 30, "win", msgs)], &BTreeSet::new());
+        let games = [game("g1", noon(), 30, "win", msgs)];
+        let u = unlocked(&games, &BTreeSet::new());
         for id in ["jungle-diff", "uno-reverse", "caps-lock", "report-magnet", "broken-record", "clown-fiesta", "main-character", "tilt-proof"] {
             assert_eq!(u.get(id), Some(&Some("g1".to_string())), "{id}");
         }
+        // The chat line behind a badge, for the reveal.
+        assert_eq!(trigger("uno-reverse", &games, &u).as_deref(), Some("no u"));
+        assert_eq!(trigger("caps-lock", &games, &u).as_deref(), Some("YOU ARE ALL TERRIBLE PLAYERS"));
+        assert_eq!(trigger("broken-record", &games, &u).as_deref(), Some("report shaco"));
+        assert_eq!(trigger("jungle-diff", &games, &u).as_deref(), Some("jungle diff"));
+        assert_eq!(trigger("marathon", &games, &u), None);
         for id in ["punching-bag", "lobby-unanimous", "wholesome-lobby", "marathon", "speedrun", "konami"] {
             assert!(!u.contains_key(id), "{id}");
         }
