@@ -4,6 +4,9 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+- The drop-down menus on the statistics page (title in the level box, local model in the rating section) use the dark ToxiCount look: the closed field has a green arrow and focus frame, and the open list is dark with a green selection.
+
 ## [1.4.2] - 2026-12-18
 
 ### Fixed
