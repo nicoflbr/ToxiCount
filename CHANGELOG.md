@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-18
+
 ### Added
 - **Badge moments in game:** a new badge pops in with a glow (violet for epic and legendary badges, high milestones and level ups), its name shows for 3 seconds next to the picture, and a short chime plays. Turn the sound off on the statistics page.
 - **Sets:** six groups of fun badges such as *Tilt Survivor* and *Secret Detective*. A full set gives its title, a colored frame for your story cards and 300 XP.
