@@ -79,6 +79,7 @@ pub const DEFS: &[Def] = &[
     fun("one-trick", "One-Trick Pony", "🐴", "25 games with the same champion", Epic),
     fun("champion-ocean", "Champion Ocean", "🌊", "Games with 10 different champions", Rare),
     fun("collector", "Curator", "🖼️", "50 different insults in your collection", Epic),
+    fun("pioneer", "Pioneer", "🧭", "Found a secret badge as one of the first 10 players worldwide (world leaderboard)", Legendary),
     // Secret.
     secret("nice", "Nice.", "😏", "Exactly 69 messages in one game", "A number some people find funny.", Rare),
     secret("leet", "1337", "🕶️", "1337 messages read in total", "Elite numbers.", Epic),
@@ -312,11 +313,93 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
         }
     }
     for id in extras {
-        if let Some(d) = DEFS.iter().find(|d| d.id == id.as_str() && matches!(d.id, "konami" | "april-fools")) {
+        if let Some(d) = DEFS.iter().find(|d| d.id == id.as_str() && EXTRAS.contains(&d.id)) {
             out.entry(d.id).or_insert(None);
         }
     }
     out
+}
+
+// ---- Sets ----
+
+/// A group of fun badges. Completing it gives a title, a frame for the story cards and XP.
+#[derive(Serialize, Debug)]
+pub struct Set {
+    pub id: &'static str,
+    /// Also the title the set unlocks.
+    pub name: &'static str,
+    pub desc: &'static str,
+    /// Color of the frame on the story cards.
+    pub color: &'static str,
+    pub members: &'static [&'static str],
+}
+
+pub const SET_XP: u64 = 300;
+
+pub const SETS: &[Set] = &[
+    Set { id: "chat", name: "Chat Connoisseur", desc: "All the classic chat moments", color: "#45d6e6",
+        members: &["good-sport", "jungle-diff", "report-magnet", "ff-enthusiasts", "chatroom", "ping-pong"] },
+    Set { id: "survivor", name: "Tilt Survivor", desc: "Took every hit the lobby had", color: "#ff4d5e",
+        members: &["punching-bag", "main-character", "humbled", "tilt-proof", "losers-queue"] },
+    Set { id: "clock", name: "Around the Clock", desc: "Played at every hour and for every length", color: "#d1ad36",
+        members: &["night-owl", "early-bird", "marathon", "speedrun", "midnight"] },
+    Set { id: "zen", name: "Inner Peace", desc: "Calm lobbies and calm wins", color: "#7ef84b",
+        members: &["wholesome-lobby", "silent-treatment", "zen-master", "hot-streak"] },
+    Set { id: "scholar", name: "World Scholar", desc: "Languages, poetry and a big collection", color: "#b98cff",
+        members: &["tower-of-babel", "poet", "collector", "champion-ocean", "one-trick"] },
+    Set { id: "detective", name: "Secret Detective", desc: "Found the chat's little secrets", color: "#ffb347",
+        members: &["nice", "uno-reverse", "caps-lock", "clown-fiesta", "fourth-wall", "broken-record"] },
+];
+
+pub fn completed_sets(unlocked: &Unlocked) -> Vec<&'static Set> {
+    SETS.iter().filter(|s| s.members.iter().all(|m| unlocked.contains_key(m))).collect()
+}
+
+// ---- Titles ----
+
+/// A title the player can show on the statistics page and the story cards.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Title {
+    pub name: &'static str,
+    /// Where it comes from, e.g. "Level 12" or "Set".
+    pub source: String,
+    /// Frame color on the story cards (set titles only).
+    pub frame: Option<&'static str>,
+}
+
+/// All titles unlocked so far: level titles reached, completed sets, Pioneer.
+pub fn titles(level: u64, unlocked: &Unlocked) -> Vec<Title> {
+    let mut out: Vec<Title> =
+        TITLES.iter().filter(|(l, _)| level >= *l).map(|(l, t)| Title { name: t, source: format!("Level {l}"), frame: None }).collect();
+    out.extend(completed_sets(unlocked).into_iter().map(|s| Title { name: s.name, source: "Set".into(), frame: Some(s.color) }));
+    if unlocked.contains_key("pioneer") {
+        out.push(Title { name: "Pioneer", source: "Found a secret first".into(), frame: Some("#ffb347") });
+    }
+    out
+}
+
+fn profile_path() -> std::path::PathBuf {
+    crate::config::data_dir().join("profile.json")
+}
+
+/// The chosen title, if it is still unlocked; otherwise the title of the current level.
+pub fn chosen_title(level: u64, unlocked: &Unlocked) -> Title {
+    let chosen: Option<String> = std::fs::read_to_string(profile_path())
+        .ok()
+        .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+        .and_then(|v| v["title"].as_str().map(str::to_string));
+    let all = titles(level, unlocked);
+    chosen
+        .and_then(|c| all.iter().find(|t| t.name == c).cloned())
+        .unwrap_or(Title { name: title(level), source: format!("Level {level}"), frame: None })
+}
+
+/// Saves the chosen title (empty: follow the level). Only unlocked titles are accepted.
+pub fn choose_title(name: &str, level: u64, unlocked: &Unlocked) -> bool {
+    if !name.is_empty() && !titles(level, unlocked).iter().any(|t| t.name == name) {
+        return false;
+    }
+    std::fs::write(profile_path(), serde_json::json!({ "title": name }).to_string()).is_ok()
 }
 
 // ---- Level ----
@@ -361,7 +444,7 @@ pub fn level(games: &[Game], unlocked: &Unlocked) -> Level {
     let p = crate::badges::progress(games);
     let tiers = crate::badges::unlocked_count(&p) as u64;
     let fun: u64 = unlocked.keys().filter_map(|id| def(id)).map(|d| d.rarity.xp()).sum();
-    let sources = vec![
+    let mut sources = vec![
         ("Games tracked", p.games * 20),
         ("Clean games", p.clean * 20),
         ("Positive messages", p.positive * 2),
@@ -369,6 +452,10 @@ pub fn level(games: &[Game], unlocked: &Unlocked) -> Level {
         ("Milestone badges", tiers * 100),
         ("Fun and secret badges", fun),
     ];
+    let sets = completed_sets(unlocked).len() as u64;
+    if sets > 0 {
+        sources.push(("Completed sets", sets * SET_XP));
+    }
     let xp: u64 = sources.iter().map(|(_, v)| v).sum();
     let (mut level, mut rest) = (1, xp);
     while rest >= step(level) {
@@ -386,6 +473,17 @@ fn extras_path() -> std::path::PathBuf {
 
 pub fn load_extras() -> BTreeSet<String> {
     std::fs::read_to_string(extras_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+/// Achievements found outside of games: on the statistics page, or through the world leaderboard.
+const EXTRAS: &[&str] = &["konami", "april-fools", "pioneer"];
+
+/// Records the Pioneer badge (a secret found among the first players worldwide).
+pub fn grant_pioneer() {
+    let mut set = load_extras();
+    if set.insert("pioneer".to_string()) {
+        let _ = std::fs::write(extras_path(), serde_json::to_string(&set).unwrap_or_default());
+    }
 }
 
 /// Records a secret found on the statistics page. Only the known ones are accepted.
@@ -494,5 +592,28 @@ mod tests {
         assert_eq!(ids.len(), DEFS.len());
         assert!(DEFS.iter().filter(|d| d.secret).all(|d| !d.hint.is_empty()));
         assert!(!add_extra("anything"));
+        assert!(!add_extra("pioneer"), "Pioneer only through the world leaderboard");
+    }
+
+    #[test]
+    fn sets_and_titles() {
+        let ids: BTreeSet<_> = SETS.iter().map(|s| s.id).collect();
+        assert_eq!(ids.len(), SETS.len());
+        for s in SETS {
+            assert!(s.members.iter().all(|m| def(m).is_some()), "{}", s.id);
+        }
+        let mut u = Unlocked::new();
+        for m in SETS[3].members {
+            u.insert(m, None);
+        }
+        assert_eq!(completed_sets(&u).iter().map(|s| s.id).collect::<Vec<_>>(), ["zen"]);
+        let t = titles(5, &u);
+        assert_eq!(t.iter().map(|t| t.name).collect::<Vec<_>>(), ["Fresh Summoner", "Chat Lurker", "Salt Collector", "Inner Peace"]);
+        assert_eq!(t[3].frame, Some("#7ef84b"));
+        u.insert("pioneer", None);
+        assert!(titles(1, &u).iter().any(|t| t.name == "Pioneer"));
+        // A completed set adds its XP.
+        let lv = level(&[], &u);
+        assert!(lv.sources.contains(&("Completed sets", SET_XP)));
     }
 }

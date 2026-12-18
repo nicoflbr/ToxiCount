@@ -9,8 +9,24 @@
 // POST /api/games    {id, games: [...]}      upload or update finished games (max 50)
 // POST /api/insults  {id, insults: [...]}    share most original insults (max 3 new per day)
 // POST /api/insults/clear {id}               stop sharing: delete the player's insults
-// POST /api/leave    {id}                    delete the player, their games and insults
+// POST /api/finds    {id, badges: [...]}     record when the player found secret badges, get the rank
+// POST /api/leave    {id}                    delete the player, their games, insults and finds
 // GET  /api/leaderboard                      public boards (JSON)
+
+// Secret badges of the client (src/achievements.rs). Only these are recorded.
+export const SECRET_BADGES = ["nice", "leet", "over-9000", "uno-reverse", "caps-lock", "novelist", "broken-record", "groundhog-day",
+  "fourth-wall", "clown-fiesta", "lobby-unanimous", "midnight", "unlucky", "festive-flame", "konami", "april-fools"];
+
+/// Rank of one player per badge among all finders (earliest first; ties by id, so the order is
+/// fixed) and how many players found it. Rows: {badge, player_id, found_ms} of current players.
+export function rankFinds(rows, playerId) {
+  const out = {};
+  for (const badge of new Set(rows.filter(r => r.player_id === playerId).map(r => r.badge))) {
+    const all = rows.filter(r => r.badge === badge).sort((a, b) => a.found_ms - b.found_ms || (a.player_id < b.player_id ? -1 : 1));
+    out[badge] = { rank: all.findIndex(r => r.player_id === playerId) + 1, total: all.length };
+  }
+  return out;
+}
 
 const MIN_GAMES_FOR_SHARE = 20;
 // Counts above these are cut down (not rejected, so a real outlier game does not block uploads).
@@ -262,9 +278,25 @@ async function handle(request, env) {
     await env.DB.batch([
       env.DB.prepare("DELETE FROM games WHERE player_id = ?1").bind(body.id),
       env.DB.prepare("DELETE FROM insults WHERE player_id = ?1").bind(body.id),
+      env.DB.prepare("DELETE FROM finds WHERE player_id = ?1").bind(body.id),
       env.DB.prepare("DELETE FROM players WHERE id = ?1").bind(body.id),
     ]);
     return json({ ok: true });
+  }
+
+  if (url.pathname === "/api/finds") {
+    const player = await env.DB.prepare("SELECT id FROM players WHERE id = ?1").bind(body.id).first();
+    if (!player) return fail("join first", 403);
+    const badges = Array.isArray(body.badges) ? [...new Set(body.badges)] : [];
+    if (badges.length > SECRET_BADGES.length || badges.some(b => !SECRET_BADGES.includes(b))) return fail("unknown badge");
+    // The first report counts: later ones do not move the time.
+    if (badges.length) {
+      await env.DB.batch(badges.map(b => env.DB.prepare("INSERT OR IGNORE INTO finds (player_id, badge, found_ms) VALUES (?1, ?2, ?3)").bind(body.id, b, now)));
+    }
+    const rows = (await env.DB.prepare(
+      "SELECT f.badge, f.player_id, f.found_ms FROM finds f JOIN players p ON p.id = f.player_id WHERE f.badge IN (SELECT badge FROM finds WHERE player_id = ?1)"
+    ).bind(body.id).all()).results;
+    return json({ ok: true, finds: rankFinds(rows, body.id) });
   }
 
   if (url.pathname === "/api/games") {

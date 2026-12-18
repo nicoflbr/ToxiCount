@@ -75,6 +75,8 @@ pub struct Config {
     /// Start position of the overlay in pixels. Negative: measured from the right.
     pub overlay_x: f32,
     pub overlay_y: f32,
+    /// Short chime when a badge is unlocked.
+    pub badge_sound: bool,
 }
 
 impl Default for Config {
@@ -102,6 +104,7 @@ impl Default for Config {
             leaderboard_url: String::new(),
             overlay_x: -330.0,
             overlay_y: 40.0,
+            badge_sound: true,
         }
     }
 }

@@ -48,6 +48,31 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
     let game = param(query, "game").filter(|id| image::valid_id(id)).map(str::to_string);
     let badge = param(query, "badge").filter(|id| crate::badges::valid_id(id)).map(str::to_string);
 
+    // Animated story card of a special badge (GIF).
+    if path == "/api/export" && param(query, "anim").is_some() {
+        let response = match badge.as_deref().filter(|b| crate::badges::special(b)) {
+            None => tiny_http::Response::from_data(b"only for special badges".to_vec()).with_status_code(400),
+            Some(b) => {
+                let name = format!("toxicount_badge_{b}.gif");
+                let dir = image::dir().join("badges");
+                let _ = std::fs::create_dir_all(&dir);
+                let target = dir.join(&name);
+                match image::render_animated(port, b, &target).and_then(|_| std::fs::read(&target).map_err(|e| e.to_string())) {
+                    Ok(bytes) => tiny_http::Response::from_data(bytes)
+                        .with_header(header("Content-Type", "image/gif"))
+                        .with_header(header("X-File", &format!("badges/{name}")))
+                        .with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\""))),
+                    Err(e) => {
+                        crate::config::log(&format!("GIF export failed: {e}"));
+                        tiny_http::Response::from_data(format!("Export failed: {e}").into_bytes()).with_status_code(500)
+                    }
+                }
+            }
+        };
+        let _ = request.respond(response.with_header(header("Cache-Control", "no-store")));
+        return;
+    }
+
     if path == "/api/export" {
         let (q, name, dir) = match (&game, &badge) {
             (_, Some(b)) => (format!("badge={b}"), format!("toxicount_badge_{b}.png"), image::dir().join("badges")),
@@ -93,6 +118,31 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
     if path == "/api/secret" {
         let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "secret");
         let ok = *request.method() == tiny_http::Method::Post && own && param(query, "id").is_some_and(crate::achievements::add_extra);
+        let _ = request.respond(tiny_http::Response::from_string(if ok { "ok" } else { "forbidden" }).with_status_code(if ok { 200 } else { 403 }));
+        return;
+    }
+
+    // Choose a title (POST {"title"}, empty: follow the level) or turn the badge sound on and off
+    // (POST {"badge_sound"}), with the custom header (see reset).
+    if path == "/api/title" || path == "/api/sound" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "profile");
+        let mut request = request;
+        let mut text = String::new();
+        let _ = std::io::Read::take(request.as_reader(), 512).read_to_string(&mut text);
+        let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+        let ok = own && *request.method() == tiny_http::Method::Post && if path == "/api/sound" {
+            let on = v["badge_sound"].as_bool().unwrap_or(true);
+            crate::config::update(|c| c.badge_sound = on);
+            if on {
+                crate::sound::chime(false);
+            }
+            true
+        } else {
+            let games = crate::engine::all_games_live(shared);
+            let unlocked = crate::achievements::unlocked(&games, &crate::achievements::load_extras());
+            let level = crate::achievements::level(&games, &unlocked).level;
+            crate::achievements::choose_title(v["title"].as_str().unwrap_or(""), level, &unlocked)
+        };
         let _ = request.respond(tiny_http::Response::from_string(if ok { "ok" } else { "forbidden" }).with_status_code(if ok { 200 } else { 403 }));
         return;
     }
@@ -232,13 +282,19 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
 }
 
 fn data(shared: &Shared, selected: Option<&str>, badge: Option<&str>) -> String {
+    use crate::achievements as a;
     let running = shared.lock().unwrap().current.as_ref().map(|g| g.id.clone());
     let games = crate::engine::all_games_live(shared);
-    let unlocked = crate::achievements::unlocked(&games, &crate::achievements::load_extras());
-    let level = crate::achievements::level(&games, &unlocked);
+    let unlocked = a::unlocked(&games, &a::load_extras());
+    let level = a::level(&games, &unlocked);
+    let finds = crate::leaderboard::settings().finds;
     serde_json::json!({
         "running": running, "games": games, "selected": selected, "badge": badge,
-        "fun": crate::achievements::DEFS, "unlocked": unlocked, "level": level,
+        "fun": a::DEFS, "unlocked": unlocked, "level": level,
+        "sets": a::SETS, "completed_sets": a::completed_sets(&unlocked).iter().map(|s| s.id).collect::<Vec<_>>(),
+        "title": a::chosen_title(level.level, &unlocked), "titles": a::titles(level.level, &unlocked),
+        "finds": finds, "pioneer_rank": crate::leaderboard::PIONEER_RANK,
+        "badge_sound": crate::config::read().badge_sound,
     })
     .to_string()
 }

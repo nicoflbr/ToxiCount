@@ -33,6 +33,16 @@ CREATE TABLE IF NOT EXISTS insults (
   PRIMARY KEY (player_id, text_key)
 );
 
+-- When a player first reported a secret badge, to show "found as #3 worldwide". Only the
+-- badge id and the time of the report, deleted with the player.
+CREATE TABLE IF NOT EXISTS finds (
+  player_id TEXT NOT NULL REFERENCES players(id) ON DELETE CASCADE,
+  badge     TEXT NOT NULL,       -- id of a secret badge, e.g. "uno-reverse"
+  found_ms  INTEGER NOT NULL,    -- time of the first report to the server
+  PRIMARY KEY (player_id, badge)
+);
+CREATE INDEX IF NOT EXISTS finds_badge ON finds(badge);
+
 -- Rate limit: requests per hashed address and day.
 CREATE TABLE IF NOT EXISTS limits (
   key   TEXT PRIMARY KEY,

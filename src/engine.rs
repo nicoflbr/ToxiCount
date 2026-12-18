@@ -55,6 +55,10 @@ pub struct BadgeNotice {
     pub icons: Vec<std::path::PathBuf>,
     /// New level, if the collection leveled up.
     pub level_up: Option<u64>,
+    /// Short name shown for a few seconds next to the pictures, e.g. "Zen Master +1".
+    pub title: String,
+    /// Epic or legendary badge, high milestone or level up: stronger glow.
+    pub special: bool,
     pub since: Instant,
 }
 
@@ -143,6 +147,8 @@ pub fn badge_loop(port: u16, shared: Shared) {
     let mut fun_before: std::collections::BTreeSet<&'static str> =
         achievements::unlocked(&games, &achievements::load_extras()).into_keys().collect();
     let mut level_before = achievements::level(&games, &achievements::unlocked(&games, &achievements::load_extras())).level;
+    let mut sets_before: std::collections::BTreeSet<&'static str> =
+        achievements::completed_sets(&achievements::unlocked(&games, &achievements::load_extras())).iter().map(|s| s.id).collect();
     shared.lock().unwrap().level = Some(level_before);
     loop {
         std::thread::sleep(Duration::from_secs(10));
@@ -154,9 +160,13 @@ pub fn badge_loop(port: u16, shared: Shared) {
             before = now;
             fun_before.extend(fun_now.keys());
             level_before = level_now;
+            sets_before.extend(achievements::completed_sets(&fun_now).iter().map(|s| s.id));
             shared.lock().unwrap().level = Some(level_now);
             continue;
         }
+        let new_sets: Vec<&'static achievements::Set> =
+            achievements::completed_sets(&fun_now).into_iter().filter(|s| !sets_before.contains(s.id)).collect();
+        sets_before.extend(new_sets.iter().map(|s| s.id));
         let new = crate::badges::newly_unlocked(&before, &now);
         before = before.max(&now);
         let new_fun: Vec<&'static achievements::Def> =
@@ -165,12 +175,13 @@ pub fn badge_loop(port: u16, shared: Shared) {
         let level_up = level_now > level_before;
         level_before = level_before.max(level_now);
         shared.lock().unwrap().level = Some(level_before);
-        if new.is_empty() && new_fun.is_empty() && !level_up {
+        if new.is_empty() && new_fun.is_empty() && new_sets.is_empty() && !level_up {
             continue;
         }
         let mut parts: Vec<String> = new.iter().map(|b| b.text()).collect();
         // No emoji here: the overlay font has none.
         parts.extend(new_fun.iter().map(|d| format!("{}{}", d.name, if d.secret { " (secret!)" } else { "" })));
+        parts.extend(new_sets.iter().map(|s| format!("Set complete: {} (new title)", s.name)));
         if level_up {
             parts.push(format!("Level up! Level {level_before}, {}", achievements::title(level_before)));
         }
@@ -195,13 +206,33 @@ pub fn badge_loop(port: u16, shared: Shared) {
             })
             .collect();
         let level_up = level_up.then_some(level_before);
-        shared.lock().unwrap().badge_notice = Some(BadgeNotice { text, icons, level_up, since: Instant::now() });
+        let special = level_up.is_some() || !new_sets.is_empty() || ids.iter().any(|id| crate::badges::special(id));
+        // The biggest news by name first: a set, a fun badge (nicer names), a milestone; plus how many more.
+        let first = new_sets
+            .first()
+            .map(|s| format!("Set: {}", s.name))
+            .or_else(|| new_fun.first().map(|d| d.name.to_string()))
+            .or_else(|| new.first().map(|b| b.text()))
+            .unwrap_or_else(|| "Level up!".into());
+        let more = parts.len().saturating_sub(1);
+        let title = if more > 0 { format!("{first} +{more}") } else { first };
+        shared.lock().unwrap().badge_notice = Some(BadgeNotice { text, icons, level_up, title, special, since: Instant::now() });
+        if crate::config::read().badge_sound {
+            crate::sound::chime(special);
+        }
         let dir = crate::image::dir().join("badges");
         let _ = std::fs::create_dir_all(&dir);
         for id in ids {
             let file = format!("toxicount_badge_{id}.png");
             if let Err(e) = crate::image::render(port, &format!("badge={id}"), &dir.join(&file)) {
                 log(&format!("Badge image failed ({file}): {e}"));
+            }
+            // Special badges also get an animated card for the phone.
+            if crate::badges::special(&id) {
+                let file = format!("toxicount_badge_{id}.gif");
+                if let Err(e) = crate::image::render_animated(port, &id, &dir.join(&file)) {
+                    log(&format!("Animated badge image failed ({file}): {e}"));
+                }
             }
         }
     }

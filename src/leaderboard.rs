@@ -36,6 +36,54 @@ pub struct Settings {
     /// UTC day and number of insults sent that day (the server takes 3 a day).
     pub insults_day: String,
     pub insults_today: u32,
+    /// Secret badges reported to the server: the player's rank among all finders and how many there are.
+    pub finds: BTreeMap<String, Find>,
+    /// Last time the ranks were fetched (the totals grow as others find the badge).
+    pub finds_checked_ms: i64,
+}
+
+#[derive(Default, Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Find {
+    pub rank: u32,
+    pub total: u32,
+}
+
+/// Up to this rank a find counts as "first" (Pioneer badge).
+pub const PIONEER_RANK: u32 = 10;
+
+/// Reports newly found secret badges (and every 6 hours all of them, for fresh totals) and
+/// keeps the ranks. A rank up to `PIONEER_RANK` unlocks the Pioneer badge.
+fn sync_finds(games: &[Game]) {
+    let mut s = settings();
+    let unlocked = crate::achievements::unlocked(games, &crate::achievements::load_extras());
+    let secrets: Vec<&str> = unlocked.keys().filter(|id| crate::achievements::def(id).is_some_and(|d| d.secret)).copied().collect();
+    let now = chrono::Utc::now().timestamp_millis();
+    let new = secrets.iter().any(|id| !s.finds.contains_key(*id));
+    // After a failure (e.g. an older server without this endpoint) wait an hour.
+    static RETRY_MS: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+    if secrets.is_empty() || (!new && now - s.finds_checked_ms < 6 * 3_600_000) || now < RETRY_MS.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    RETRY_MS.store(now + 3_600_000, std::sync::atomic::Ordering::Relaxed);
+    match post("/api/finds", &serde_json::json!({ "id": s.id, "badges": secrets })) {
+        Ok(v) => {
+            if let Ok(finds) = serde_json::from_value::<BTreeMap<String, Find>>(v["finds"].clone()) {
+                for (id, f) in &finds {
+                    if !s.finds.contains_key(id) {
+                        log(&format!("World leaderboard: secret badge {id} found as #{} of {}", f.rank, f.total));
+                    }
+                }
+                s.finds = finds;
+            }
+            s.finds_checked_ms = now;
+            save(&s);
+            RETRY_MS.store(0, std::sync::atomic::Ordering::Relaxed);
+            if s.finds.values().any(|f| f.rank >= 1 && f.rank <= PIONEER_RANK) {
+                crate::achievements::grant_pioneer();
+            }
+        }
+        Err(e) => log(&format!("World leaderboard: secret badges not reported: {e}")),
+    }
 }
 
 /// Insults with at least this originality are offered to the world list.
@@ -333,8 +381,9 @@ pub fn sync_loop(shared: Shared) {
         if s.share_insults && s.registered {
             let done: Vec<Game> = all.iter().filter(|g| Some(&g.id) != running.as_ref()).cloned().collect();
             share_insults(&done);
-            s = settings();
         }
+        sync_finds(&all);
+        s = settings();
         let todo: Vec<(String, serde_json::Value)> = all
             .iter()
             .filter(|g| Some(&g.id) != running.as_ref() && g.end_ms.unwrap_or(0) >= s.joined_ms)

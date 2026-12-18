@@ -32,6 +32,59 @@ pub fn render_icon(port: u16, id: &str, target: &Path) -> Result<(), String> {
     render_sized(port, &format!("badge={id}&icon=1"), target, (192, 192), true)
 }
 
+/// Frames of the animated badge card (one loop of 2.4 s) and their size (half the story size).
+const ANIM_FRAMES: u32 = 16;
+const ANIM_SIZE: (u32, u32) = (540, 960);
+
+/// Animated story card of a special badge as GIF: Edge draws all frames in one picture, one
+/// under the other (`card?anim=16`), which is cut apart here.
+pub fn render_animated(port: u16, badge: &str, target: &Path) -> Result<(), String> {
+    let (w, h) = ANIM_SIZE;
+    let strip = std::env::temp_dir().join(format!("toxicount-anim-{}.png", std::process::id()));
+    render_sized(port, &format!("badge={badge}&anim={ANIM_FRAMES}"), &strip, (w, h * ANIM_FRAMES), false)?;
+    let result = encode_gif(&strip, target, w, h);
+    let _ = std::fs::remove_file(&strip);
+    result
+}
+
+/// Reads a PNG as RGBA (8 bit).
+fn read_rgba(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
+    let file = std::io::BufReader::new(std::fs::File::open(path).map_err(|e| e.to_string())?);
+    let mut decoder = png::Decoder::new(file);
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().map_err(|e| e.to_string())?;
+    let mut buf = vec![0; reader.output_buffer_size().ok_or("image too big")?];
+    let info = reader.next_frame(&mut buf).map_err(|e| e.to_string())?;
+    let data = &buf[..info.buffer_size()];
+    let rgba = match info.color_type {
+        png::ColorType::Rgba => data.to_vec(),
+        png::ColorType::Rgb => data.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        other => return Err(format!("unexpected PNG colors {other:?}")),
+    };
+    Ok((info.width, info.height, rgba))
+}
+
+fn encode_gif(strip: &Path, target: &Path, w: u32, h: u32) -> Result<(), String> {
+    let (sw, sh, rgba) = read_rgba(strip)?;
+    if sw != w || sh < h * ANIM_FRAMES {
+        return Err(format!("animation strip has the wrong size {sw} x {sh}"));
+    }
+    let tmp = target.with_extension("gif.part");
+    {
+        let file = std::io::BufWriter::new(std::fs::File::create(&tmp).map_err(|e| e.to_string())?);
+        let mut encoder = gif::Encoder::new(file, w as u16, h as u16, &[]).map_err(|e| e.to_string())?;
+        encoder.set_repeat(gif::Repeat::Infinite).map_err(|e| e.to_string())?;
+        let frame_bytes = (w * h * 4) as usize;
+        for i in 0..ANIM_FRAMES as usize {
+            let mut pixels = rgba[i * frame_bytes..(i + 1) * frame_bytes].to_vec();
+            let mut frame = gif::Frame::from_rgba_speed(w as u16, h as u16, &mut pixels, 10);
+            frame.delay = (240 / ANIM_FRAMES) as u16; // in 1/100 s: one loop lasts 2.4 s
+            encoder.write_frame(&frame).map_err(|e| e.to_string())?;
+        }
+    }
+    std::fs::rename(&tmp, target).map_err(|e| e.to_string())
+}
+
 fn render_sized(port: u16, query: &str, target: &Path, size: (u32, u32), transparent: bool) -> Result<(), String> {
     let _lock = RENDERING.lock().unwrap_or_else(|e| e.into_inner());
     let edge = crate::server::edge_path().ok_or("Microsoft Edge not found")?;

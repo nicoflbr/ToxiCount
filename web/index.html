@@ -82,6 +82,14 @@
   .fun .item.on { cursor: pointer; } .fun .item.on:hover { background: var(--hover); }
   .fun .item b { display: block; font-size: 13px; } .fun .item span { font-size: 11px; color: var(--muted); }
   .fun .item.off b { color: var(--muted); } .fun .item svg { flex-shrink: 0; }
+  .fun .item .first { color: var(--accent); font-weight: 600; }
+  .sets { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-top: 12px; }
+  .set { background: var(--card); border: 1px solid var(--border); border-left: 4px solid var(--c); border-radius: 8px; padding: 10px 12px; }
+  .set.done { box-shadow: 0 0 18px -6px var(--c); border-color: var(--c); }
+  .set b { color: var(--c); } .set .members { display: flex; gap: 2px; margin: 6px 0; } .set .members svg { display: block; }
+  .set .reward { font-size: 11px; color: var(--muted); }
+  .level select.name { font-size: 13px; padding: 2px 6px; margin-left: 8px; vertical-align: 2px; }
+  label.button input { vertical-align: -2px; margin: 0 4px 0 0; }
   #toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--card); border: 1px solid var(--accent); color: var(--text); border-radius: 10px; padding: 12px 18px; max-width: 520px; display: none; z-index: 20; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
   .confetti { position: fixed; top: -20px; font-size: 22px; z-index: 30; pointer-events: none; animation: fall linear forwards; }
   @keyframes fall { to { transform: translateY(110vh) rotate(720deg); } }
@@ -137,10 +145,12 @@
   </section>
 
   <section>
-    <h2>Badges</h2>
+    <h2>Badges <label class="button" title="Short chime when a badge is unlocked, also in game"><input type="checkbox" id="sound"> Sound for new badges</label></h2>
     <div class="badges" id="badges"></div>
     <h2 id="fun-head">Fun and secret badges</h2>
     <div class="fun" id="fun"></div>
+    <h2 id="sets-head">Sets</h2>
+    <div class="sets" id="sets"></div>
   </section>
 
   <section>
@@ -307,9 +317,14 @@ function drawBadges() {
 function drawLevel() {
   const lv = data.level;
   if (!lv) return;
-  const next = lv.needed - lv.into;
+  // Do not redraw while the title list is open.
+  if (document.activeElement && document.activeElement.id === "title-pick") return;
+  const next = lv.needed - lv.into, current = (data.title || {}).name || lv.title;
+  const titles = data.titles || [];
+  const pick = titles.length > 1 ? `<select class="name" id="title-pick" title="Your title on this page and on the story cards. Set titles add a colored frame to the cards.">
+      ${titles.map(t => `<option value="${esc(t.name)}" ${t.name === current ? "selected" : ""}>${esc(t.name)} (${esc(t.source)})</option>`).join("")}</select>` : "";
   document.getElementById("level").innerHTML = `<div class="num"><small>LEVEL</small>${lv.level}</div>
-    <div class="info"><div class="title">${esc(lv.title)}</div>
+    <div class="info"><div class="title" style="${data.title && data.title.frame ? `color:${data.title.frame}` : ""}">${esc(current)}${pick}</div>
       <div class="bar"><div style="width:${100 * lv.into / lv.needed}%;background:var(--accent)"></div></div>
       <div class="src">${lv.into} / ${lv.needed} XP, ${next} to level ${lv.level + 1} · ${lv.xp} XP in total</div>
       <div class="src" title="Where your experience comes from">${lv.sources.map(([k, v]) => `${esc(k)} ${v}`).join(" · ")}</div></div>`;
@@ -323,11 +338,41 @@ function drawFun() {
     const game = on && data.unlocked[d.id] ? data.games.find(g => g.id === data.unlocked[d.id]) : null;
     const name = hidden ? "???" : d.name, desc = hidden ? d.hint : d.desc;
     const when = game ? ` · ${dateTime(game.start_ms)}` : "";
+    const f = on && (data.finds || {})[d.id];
+    const first = f ? ` · <span class="first" title="${f.total} players worldwide have found it">found #${f.rank} worldwide</span>` : "";
     return `<div class="item ${on ? "on" : "off"}" ${on ? `data-badge="fun-${d.id}" title="Click to share"` : `title="${esc(desc)}"`}>
       ${funSvg(d, 54, on ? "on" : hidden ? "secret" : "locked")}
-      <div><b>${esc(name)}</b><span>${esc(desc)}${on ? ` · ${FUN_RARITY[d.rarity][0]}${when}` : ""}</span></div></div>`;
+      <div><b>${esc(name)}</b><span>${esc(desc)}${on ? ` · ${FUN_RARITY[d.rarity][0]}${when}` : ""}${first}</span></div></div>`;
   }).join("");
 }
+
+// Sets: groups of fun badges; a full set gives a title, a card frame and XP.
+function drawSets() {
+  const sets = data.sets || [], done = new Set(data.completed_sets || []);
+  document.getElementById("sets-head").textContent = `Sets (${done.size}/${sets.length})`;
+  document.getElementById("sets").innerHTML = sets.map(s => {
+    const have = s.members.filter(id => funUnlocked(data, id)).length, complete = done.has(s.id);
+    const icons = s.members.map(id => {
+      const d = funDef(data, id), on = funUnlocked(data, id);
+      return `<span title="${esc(on || !d.secret ? d.name : "???")}">${funSvg(d, 30, on ? "on" : d.secret ? "secret" : "locked")}</span>`;
+    }).join("");
+    return `<div class="set ${complete ? "done" : ""}" style="--c:${s.color}"><b>${esc(s.name)}</b> <span class="muted">${have}/${s.members.length}</span>
+      <div class="muted" style="font-size:12px">${esc(s.desc)}</div><div class="members">${icons}</div>
+      <div class="reward">${complete ? "Complete! " : "Reward: "}title "${esc(s.name)}", a ${complete ? "" : "colored "}frame for your story cards, +300 XP</div></div>`;
+  }).join("");
+  const sound = document.getElementById("sound");
+  if (sound && document.activeElement !== sound) sound.checked = data.badge_sound !== false;
+}
+
+async function saveProfile(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "X-ToxiCount": "profile" }, body: JSON.stringify(body) });
+  if (!r.ok) alert("Saving failed");
+  load();
+}
+document.addEventListener("change", e => {
+  if (e.target.id === "title-pick") { const v = e.target.value; e.target.blur(); saveProfile("/api/title", { title: v }); }
+  if (e.target.id === "sound") saveProfile("/api/sound", { badge_sound: e.target.checked });
+});
 
 function list() {
   const games = [...data.games].reverse();
@@ -393,6 +438,24 @@ function showShare(html) {
   document.getElementById("share").style.display = "flex";
 }
 
+// Special badges (epic and legendary fun badges, milestones from Gold up) get an animated card;
+// same rule as badges::special in Rust.
+function specialBadge(id) {
+  if (id.startsWith("fun-")) { const d = funDef(data, id.slice(4)); return !!d && (d.rarity === "epic" || d.rarity === "legendary"); }
+  const [kind, t] = id.split("-"), k = badgeKind(kind);
+  return !!k && k.tiers.indexOf(Number(t)) >= 6;
+}
+
+// Small QR code with the phone address of an exported file.
+async function qrBlock(file) {
+  try {
+    const q = await fetch("/api/qr?file=" + encodeURIComponent(file));
+    if (!q.ok) return `<p class="muted">${esc(await q.text())}</p>`;
+    const j = await q.json();
+    return `<div class="qr-mini">${j.svg}<div><p class="muted">Scan with your phone (same Wi-Fi)</p><p class="muted" style="font-size:11px;word-break:break-all">${esc(j.url)}</p></div></div>`;
+  } catch (e) { return ""; }
+}
+
 // Export: Edge renders the card (a few seconds), then a dialog with preview, download and a QR code for the phone.
 async function exportImage(url, button) {
   const label = button ? button.textContent : "";
@@ -403,14 +466,22 @@ async function exportImage(url, button) {
     const file = r.headers.get("X-File") || "";
     const name = file.split("/").pop() || "toxicount.png";
     const image = URL.createObjectURL(await r.blob());
-    let qr = "";
-    try {
-      const q = await fetch("/api/qr?file=" + encodeURIComponent(file));
-      if (q.ok) { const j = await q.json(); qr = `<div class="qr-mini">${j.svg}<div><p class="muted">Scan with your phone (same Wi-Fi)</p><p class="muted" style="font-size:11px;word-break:break-all">${esc(j.url)}</p></div></div>`; }
-      else qr = `<p class="muted">${esc(await q.text())}</p>`;
-    } catch (e) {}
-    showShare(`<img src="${image}" alt=""><div><a class="button" href="${image}" download="${esc(name)}">Download PNG</a></div>${qr}`);
+    const badge = new URL(url, location.href).searchParams.get("badge");
+    const animated = badge && specialBadge(badge);
+    showShare(`<img id="share-img" src="${image}" alt=""><div id="share-links"><a class="button" href="${image}" download="${esc(name)}">Download PNG</a>${animated ? ' <span class="muted" id="share-anim">Animating...</span>' : ""}</div><div id="share-qr">${await qrBlock(file)}</div>`);
     if (button) button.textContent = label;
+    // Special badges: the animated card replaces the picture as soon as it is ready.
+    if (animated) {
+      const a = await fetch(url + "&anim=1").catch(() => null);
+      const note = document.getElementById("share-anim");
+      if (!a || !a.ok) { if (note) note.textContent = "No animation"; }
+      else if (document.getElementById("share-img")) {
+        const gifFile = a.headers.get("X-File") || "", gif = URL.createObjectURL(await a.blob());
+        document.getElementById("share-img").src = gif;
+        note.outerHTML = `<a class="button" href="${gif}" download="${esc(gifFile.split("/").pop() || "toxicount.gif")}">Download GIF</a>`;
+        document.getElementById("share-qr").innerHTML = await qrBlock(gifFile);
+      }
+    }
   } catch (err) {
     if (button) { button.textContent = "Export failed"; setTimeout(() => button.textContent = label, 4000); }
   }
@@ -555,7 +626,7 @@ async function worldAction(kind, on) {
   loadWorld();
 }
 
-function draw() { drawLevel(); overall(); trend(); compare(); topInsults(); drawBadges(); drawFun(); list(); detail(); }
+function draw() { drawLevel(); overall(); trend(); compare(); topInsults(); drawBadges(); drawFun(); drawSets(); list(); detail(); }
 
 // ---- Easter eggs ----
 function toast(html, ms = 6000) {

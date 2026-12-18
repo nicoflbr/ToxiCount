@@ -11,20 +11,54 @@
     --pos: #45d6e6; --neg: #ff4d5e; --tox: var(--brand); --accent: var(--gold);
     --display: "Bahnschrift", "Segoe UI", system-ui, sans-serif; }
   * { box-sizing: border-box; }
-  html, body { margin: 0; width: 1080px; height: 1920px; overflow: hidden; }
-  body { font: 28px/1.35 "Segoe UI", system-ui, sans-serif; color: var(--text); position: relative;
+  html, body { margin: 0; overflow: hidden; }
+  /* One card. The animated card (?anim=N) stacks N copies at half size, each at another moment. */
+  .page { width: 1080px; height: 1920px; overflow: hidden; font: 28px/1.35 "Segoe UI", system-ui, sans-serif; color: var(--text); position: relative;
     background: radial-gradient(circle at 100% 0%, rgba(126,248,75,.17) 0, transparent 46%),
       radial-gradient(circle at 0% 100%, rgba(209,173,54,.10) 0, transparent 40%), var(--bg); }
   /* The drop from the logo, large and faint behind the content. */
-  body::before { content: ""; position: absolute; width: 760px; height: 760px; right: -250px; top: 520px;
+  .page::before { content: ""; position: absolute; width: 760px; height: 760px; right: -250px; top: 520px;
     background: url("/logo.png") center / contain no-repeat; opacity: .04; transform: rotate(-12deg); }
-  body::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 12px;
+  .page::after { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 12px;
     background: linear-gradient(90deg, var(--brand) 0 78%, transparent 78% 80%, var(--gold) 80% 100%); }
-  body.icon { width: 192px; height: 192px; background: transparent; }
-  body.icon::before, body.icon::after { display: none; }
-  body.icon #content { padding: 0; display: block; }
+  body.icon .page { width: 192px; height: 192px; background: transparent; }
+  body.icon .page::before, body.icon .page::after { display: none; }
+  body.icon .content { padding: 0; display: block; }
   body.icon svg { display: block; width: 192px; height: 192px; }
-  #content { position: relative; display: flex; flex-direction: column; height: 100%; padding: 210px 76px 230px; }
+  .content { position: relative; display: flex; flex-direction: column; height: 100%; padding: 210px 76px 230px; }
+  .fr { width: 540px; height: 960px; overflow: hidden; } .fr .page { transform: scale(.5); transform-origin: 0 0; }
+  /* Frame from a completed set (the chosen title). */
+  .frame-border { position: absolute; inset: 26px; border: 6px solid var(--frame); border-radius: 34px; pointer-events: none;
+    box-shadow: 0 0 46px -8px var(--frame), inset 0 0 46px -16px var(--frame); }
+  .frame-border::before, .frame-border::after { content: ""; position: absolute; width: 70px; height: 70px; border: 6px solid var(--frame); }
+  .frame-border::before { left: 18px; top: 18px; border-right: 0; border-bottom: 0; border-radius: 18px 0 0 0; }
+  .frame-border::after { right: 18px; bottom: 18px; border-left: 0; border-top: 0; border-radius: 0 0 18px 0; }
+  .found { align-self: center; margin-top: 22px; font: italic 700 30px var(--display); letter-spacing: 2px; text-transform: uppercase; color: var(--bg);
+    background: var(--accent); padding: 6px 30px; clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%); }
+  /* Special badges: light rays, a pulsing glow, a shine over the medal and sparkles. All loops
+     last --p; in the animated card each copy is paused at its own moment (--t). */
+  .medal-wrap { position: relative; display: grid; place-items: center; --p: 2.4s; }
+  .medal-wrap > svg { position: relative; z-index: 2; }
+  .rays, .halo, .shine, .spark { animation-duration: var(--p); animation-iteration-count: infinite; animation-timing-function: linear; animation-delay: var(--t, -0.5s); }
+  /* Always paused: the still card shows the moment -0.5 s, the animated one each copy at its --t. */
+  .rays, .halo, .shine, .spark, .shine::after { animation-play-state: paused; }
+  .rays { position: absolute; width: 1000px; height: 1000px; top: 50%; left: 50%; margin: -560px 0 0 -500px; border-radius: 50%; z-index: 0;
+    background: repeating-conic-gradient(from 0deg, var(--glow) 0 7deg, transparent 7deg 30deg);
+    -webkit-mask: radial-gradient(circle, #000 0 22%, transparent 68%); opacity: .55; animation-name: spin; }
+  .halo { position: absolute; width: 640px; height: 640px; top: 50%; left: 50%; margin: -380px 0 0 -320px; border-radius: 50%; z-index: 1;
+    background: radial-gradient(circle, var(--glow) 0, transparent 62%); animation-name: pulse; animation-timing-function: ease-in-out; }
+  /* The medal's face sits 57 px above the middle of the 520 x 624 picture. */
+  .shine { position: absolute; z-index: 3; width: 416px; height: 478px; top: 50%; left: 50%; margin: -296px 0 0 -208px; overflow: hidden;
+    clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%); }
+  .shine.round { width: 478px; margin-left: -239px; clip-path: circle(50%); }
+  .shine::after { content: ""; position: absolute; top: -40%; bottom: -40%; width: 26%; left: -60%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: rotate(20deg);
+    animation: sweep var(--p) linear infinite var(--t, -0.5s); animation-play-state: paused; }
+  .spark { position: absolute; z-index: 4; color: #fff; font-size: 54px; line-height: 1; text-shadow: 0 0 18px var(--glow); animation-name: twinkle; opacity: 0; }
+  @keyframes spin { to { transform: rotate(30deg); } }
+  @keyframes pulse { 0%, 100% { transform: scale(.88); opacity: .55; } 50% { transform: scale(1.08); opacity: 1; } }
+  @keyframes sweep { 0% { left: -60%; } 55%, 100% { left: 130%; } }
+  @keyframes twinkle { 0%, 100% { transform: scale(0) rotate(0deg); opacity: 0; } 15% { transform: scale(1.1) rotate(45deg); opacity: 1; } 35% { transform: scale(0) rotate(90deg); opacity: 0; } }
   .brand { display: flex; align-items: center; gap: 22px; }
   .brand .icon { width: 116px; height: 116px; object-fit: contain; filter: drop-shadow(0 0 28px rgba(126,248,75,.35)); }
   .brand .word { height: 92px; }
@@ -76,7 +110,7 @@
 </style>
 </head>
 <body>
-<div id="content"></div>
+<div class="page" id="page"><div class="content" id="content"></div></div>
 <script src="/badges.js"></script>
 <script src="/insults.js"></script>
 <script src="/fun.js"></script>
@@ -141,24 +175,38 @@ function overallCard(games) {
   const since = real.length ? "since " + day(real[0].start_ms) : "";
   return `${BRAND}
     <div class="sub">All games ${since}</div>
-    <span class="pill other">${real.length} ${real.length === 1 ? "game" : "games"} · ${wins}W ${losses}L</span>${DATA.level ? ` <span class="pill level">Level ${DATA.level.level} · ${esc(DATA.level.title)}</span>` : ""}
+    <span class="pill other">${real.length} ${real.length === 1 ? "game" : "games"} · ${wins}W ${losses}L</span>${DATA.level ? ` <span class="pill level">Level ${DATA.level.level} · ${esc(titleName())}</span>` : ""}
     <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(real.length ? (c.toxic / real.length).toFixed(1) : "-", "toxic per game", "tox")}</div>
     ${share(c)}
     ${insultLists(real, 3, "No toxic messages yet.")}
     ${footer("Overall stats")}`;
 }
 
+// The chosen title (or the level's title).
+const titleName = () => (DATA.title && DATA.title.name) || (DATA.level && DATA.level.title) || "";
+
+// The big medal; special badges get light rays, a pulsing glow, a shine and sparkles.
+// round: milestone medals are round, fun badges hexagonal.
+const SPARKS = [[16, 8, 0], [80, 14, 0.8], [88, 58, 1.5], [8, 62, 0.4], [50, -4, 1.9], [70, 86, 1.1]];
+function medal(svg, color, round, special) {
+  if (!special) return svg;
+  const sparks = SPARKS.map(([x, y, d]) => `<span class="spark" style="left:${x}%;top:${y}%;animation-delay:calc(var(--t, -0.5s) - ${d}s)">✦</span>`).join("");
+  return `<div class="medal-wrap" style="--glow:${color}"><div class="rays"></div><div class="halo"></div>${svg}<div class="shine${round ? " round" : ""}"></div>${sparks}</div>`;
+}
+
 function funCard(id) {
   const d = funDef(DATA, id), when = (DATA.unlocked || {})[id];
   const game = when ? DATA.games.find(g => g.id === when) : null;
   const [rarity, color] = FUN_RARITY[d.rarity];
+  const found = (DATA.finds || {})[id];
   return `${BRAND}
     <div class="kicker">${d.secret ? "Secret badge found" : "Badge unlocked"}</div>
-    <div class="badge-big">${funSvg(d, 520)}
+    <div class="badge-big">${medal(funSvg(d, 520), color, false, d.rarity === "epic" || d.rarity === "legendary")}
       <div class="title">${esc(d.name)}</div>
       <div class="rank" style="color:${color}">${rarity}${d.secret ? " · secret" : ""}</div>
       <div class="when">${esc(d.desc)}</div>
-      <div class="when">${game ? "Unlocked " + day(game.start_ms) : ""}${DATA.level ? `${game ? " · " : ""}Level ${DATA.level.level}` : ""}</div></div>
+      <div class="when">${game ? "Unlocked " + day(game.start_ms) : ""}${DATA.level ? `${game ? " · " : ""}Level ${DATA.level.level} · ${esc(titleName())}` : ""}</div>
+      ${found ? `<div class="found">Found #${found.rank} worldwide</div><div class="when">${found.total === 1 ? "The only player so far" : `${found.total} players have found it`}</div>` : ""}</div>
     ${footer("Badge")}`;
 }
 
@@ -170,7 +218,7 @@ function badgeCard(id) {
   const title = badgeText(kind, tier).replace(/^\d+ /, "");
   return `${BRAND}
     <div class="kicker">Badge unlocked</div>
-    <div class="badge-big">${badgeSvg(kind, tier, 520)}
+    <div class="badge-big">${medal(badgeSvg(kind, tier, 520), color, true, k.tiers.indexOf(tier) >= 6)}
       <div class="title">${kind === "languages"
         ? `Insults in <span style="color:${k.color}">${tier}</span> languages`
         : `<span style="color:${k.color}">${tier.toLocaleString("en-GB")}</span> ${esc(title)}`}</div>
@@ -204,6 +252,18 @@ for (let lists = [...el.querySelectorAll("ol")]; el.scrollHeight > el.clientHeig
   const longest = lists.filter(l => l.children.length > 1).sort((a, b) => b.children.length - a.children.length)[0];
   if (!longest) break;
   longest.lastElementChild.remove();
+}
+const params = new URLSearchParams(location.search);
+// Frame of a completed set, if its title is chosen.
+if (DATA && DATA.title && DATA.title.frame && !params.has("icon")) {
+  document.getElementById("page").insertAdjacentHTML("beforeend", `<div class="frame-border" style="--frame:${DATA.title.frame}"></div>`);
+}
+// Animated card: N copies at half size, one under the other, each paused at its own moment of
+// the loop. The program cuts them apart into the frames of a GIF.
+if (params.has("anim")) {
+  const n = Math.min(20, Math.max(2, Number(params.get("anim")) || 16)), page = document.getElementById("page").outerHTML.replace(' id="page"', "");
+  document.body.className = "anim";
+  document.body.innerHTML = Array.from({ length: n }, (_, i) => `<div class="fr" style="--t:${(-2.4 * i / n).toFixed(3)}s">${page}</div>`).join("");
 }
 </script>
 </body>

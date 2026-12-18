@@ -1,7 +1,7 @@
 // Tests for the plausibility rules: node --test leaderboard/src
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { blockedName, checkGame, skipReason, clampGame, cleanName, checkInsult, topInsults, insultKey, INSULT_DELAY_MS } from "./worker.js";
+import { blockedName, checkGame, skipReason, clampGame, cleanName, checkInsult, topInsults, insultKey, INSULT_DELAY_MS, rankFinds, SECRET_BADGES } from "./worker.js";
 
 const now = Date.UTC(2026, 11, 14, 12, 0, 0);
 const keyOf = ms => new Date(ms).toISOString().slice(0, 19).replace("T", "_").replace(/:/g, "-");
@@ -68,4 +68,15 @@ test("top insults: average, no collector or time, only after the delay, only pla
   assert.deepEqual(top.map(t => [t.text, t.originality, t.players]), [["y", 9, 1], ["x", 7, 2]]);
   assert.deepEqual(Object.keys(top[0]).sort(), ["originality", "players", "text", "translation"]);
   assert.equal(topInsults(rows, names, now - 4 * day + INSULT_DELAY_MS - 1).length, 1);
+});
+
+test("secret finds", () => {
+  const rows = [
+    { badge: "nice", player_id: "b", found_ms: 5 }, { badge: "nice", player_id: "a", found_ms: 5 },
+    { badge: "nice", player_id: "c", found_ms: 1 }, { badge: "konami", player_id: "a", found_ms: 9 },
+  ];
+  assert.deepEqual(rankFinds(rows, "a"), { nice: { rank: 2, total: 3 }, konami: { rank: 1, total: 1 } });
+  assert.deepEqual(rankFinds(rows, "b"), { nice: { rank: 3, total: 3 } });
+  assert.deepEqual(rankFinds(rows, "x"), {});
+  assert.equal(new Set(SECRET_BADGES).size, 16);
 });

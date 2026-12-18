@@ -29,10 +29,10 @@ fn lan_ip() -> Option<std::net::IpAddr> {
     (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
 }
 
-/// Only PNGs in the image folder and its `badges` subfolder are allowed.
+/// Only PNGs and GIFs (animated badge cards) in the image folder and its `badges` subfolder are allowed.
 fn valid_file(file: &str) -> bool {
     let name = file.strip_prefix("badges/").unwrap_or(file);
-    name.len() > 4 && name.ends_with(".png") && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) && !name.contains("..")
+    name.len() > 4 && (name.ends_with(".png") || name.ends_with(".gif")) && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) && !name.contains("..")
 }
 
 /// Address for the phone: of one file or (empty) of the gallery.
@@ -77,7 +77,7 @@ fn handle(request: tiny_http::Request) {
     let response = match rest {
         Some("") => tiny_http::Response::from_data(gallery().into_bytes()).with_header(header("Content-Type", "text/html; charset=utf-8")),
         Some(file) if valid_file(file) => match std::fs::read(crate::image::dir().join(file)) {
-            Ok(bytes) => tiny_http::Response::from_data(bytes).with_header(header("Content-Type", "image/png")),
+            Ok(bytes) => tiny_http::Response::from_data(bytes).with_header(header("Content-Type", if file.ends_with(".gif") { "image/gif" } else { "image/png" })),
             Err(_) => not_found(),
         },
         _ => not_found(),
@@ -125,6 +125,8 @@ mod tests {
     fn files() {
         assert!(valid_file("toxicount_all_games.png"));
         assert!(valid_file("badges/toxicount_badge_insults-50.png"));
+        assert!(valid_file("badges/toxicount_badge_fun-zen-master.gif"));
+        assert!(!valid_file("badges/x.exe"));
         assert!(!valid_file("../config.json"));
         assert!(!valid_file("badges/../../x.png"));
         assert!(!valid_file("log.txt"));

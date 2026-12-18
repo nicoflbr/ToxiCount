@@ -4,6 +4,13 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- **Badge moments in game:** a new badge pops in with a glow (violet for epic and legendary badges, high milestones and level ups), its name shows for 3 seconds next to the picture, and a short chime plays. Turn the sound off on the statistics page.
+- **Sets:** six groups of fun badges such as *Tilt Survivor* and *Secret Detective*. A full set gives its title, a colored frame for your story cards and 300 XP.
+- **Titles:** pick your title on the statistics page from your level titles, completed sets and *Pioneer*. It shows on the page and on your story cards.
+- **Found #3 worldwide:** with the world leaderboard, secret badges show how early you found them. Among the first 10 players you earn the legendary *Pioneer* badge.
+- **Animated story cards** for epic and legendary badges and milestones from Gold up: light rays, glow, shine and sparkles as a GIF, in the share dialog and on your phone.
+
 ## [1.2.1] - 2026-12-18
 
 ### Changed

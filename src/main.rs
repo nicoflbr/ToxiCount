@@ -18,6 +18,7 @@ mod phone;
 mod rater;
 mod server;
 mod setup;
+mod sound;
 mod store;
 
 use eframe::egui;
@@ -509,25 +510,65 @@ fn load_png(path: &std::path::Path) -> Option<egui::ColorImage> {
     }
 }
 
+/// How long the name stays next to the pictures.
+const NAME_SECS: f32 = 3.0;
+/// How long the glow behind the pictures pulses (longer for special badges).
+fn glow_secs(special: bool) -> f32 {
+    if special { 4.5 } else { 2.5 }
+}
+
+/// Glow behind a badge picture: a ring that bursts outwards once, then a soft pulsing halo
+/// that fades out. Gold for ordinary badges, violet for special ones.
+fn badge_glow(painter: &egui::Painter, center: egui::Pos2, side: f32, age: f32, special: bool) {
+    let color = if special { egui::Color32::from_rgb(185, 140, 255) } else { GOLD };
+    let life = glow_secs(special);
+    if age < 0.7 {
+        let t = age / 0.7;
+        let r = side * (0.35 + 0.65 * t);
+        painter.circle_stroke(center, r, egui::Stroke::new(3.0 * (1.0 - t) + 0.5, color.gamma_multiply(1.0 - t)));
+    }
+    if age < life {
+        let fade = 1.0 - (age / life).powi(2);
+        let pulse = 1.0 + 0.12 * (age * std::f32::consts::TAU * 1.4).sin();
+        for (k, alpha) in [(0.75, 0.10), (0.62, 0.16), (0.5, 0.24)] {
+            painter.circle_filled(center, side * k * pulse, color.gamma_multiply(alpha * fade));
+        }
+    }
+}
+
 /// The newly unlocked badges as small pictures (a level up as a gold dot), drawn right to left
-/// in a right-aligned layout. Names on hover. Short pop-in at the start, fade-out at the end.
+/// in a right-aligned layout, with the name for the first seconds. Names on hover. Pop-in with
+/// a glow at the start, fade-out at the end.
 fn badge_notice(ui: &mut egui::Ui, n: &engine::BadgeNotice, icons: &[egui::TextureHandle]) {
     const SIDE: f32 = 40.0;
     let age = n.since.elapsed().as_secs_f32();
     let fade = ((NOTICE_SECS - age) / 1.0).clamp(0.0, 1.0);
-    let pop = 0.6 + 0.4 * (1.0 - (1.0 - (age / 0.3).min(1.0)).powi(3));
+    // Pop-in with a small overshoot.
+    let t = (age / 0.35).min(1.0);
+    let pop = 0.6 + 0.4 * (1.0 + 2.2 * (t - 1.0).powi(3) + 1.2 * (t - 1.0).powi(2));
     let side = SIDE * pop;
     ui.spacing_mut().item_spacing.x = 2.0;
     if let Some(level) = n.level_up {
-        let (rect, response) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(SIDE, SIDE), egui::Sense::hover());
+        badge_glow(ui.painter(), rect.center(), SIDE, age, true);
         ui.painter().circle_filled(rect.center(), side * 0.4, GOLD.gamma_multiply(fade));
         ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, level.to_string(),
             egui::FontId::proportional(side * 0.42), egui::Color32::from_rgb(11, 13, 16).gamma_multiply(fade));
         response.on_hover_text(&n.text);
     }
     for t in icons.iter().rev() {
-        ui.add(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(side, side))).tint(egui::Color32::WHITE.gamma_multiply(fade)))
-            .on_hover_text(&n.text);
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(SIDE, SIDE), egui::Sense::hover());
+        badge_glow(ui.painter(), rect.center(), SIDE, age, n.special);
+        let image = egui::Rect::from_center_size(rect.center(), egui::vec2(side, side));
+        egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(side, side)))
+            .tint(egui::Color32::WHITE.gamma_multiply(fade))
+            .paint_at(ui, image);
+        response.on_hover_text(&n.text);
+    }
+    if age < NAME_SECS && !n.title.is_empty() {
+        let alpha = ((NAME_SECS - age) / 0.4).clamp(0.0, 1.0) * (age / 0.25).min(1.0);
+        let color = if n.special { egui::Color32::from_rgb(185, 140, 255) } else { GOLD };
+        ui.add(egui::Label::new(egui::RichText::new(&n.title).color(color.gamma_multiply(alpha)).strong().size(13.0)).truncate());
     }
 }
 
@@ -609,7 +650,7 @@ impl eframe::App for Overlay {
                 }
                 // Smooth pop-in and fade-out.
                 let age = n.since.elapsed().as_secs_f32();
-                if age < 2.0 || age > NOTICE_SECS - 1.2 {
+                if age < glow_secs(n.special).max(NAME_SECS) + 0.2 || age > NOTICE_SECS - 1.2 {
                     ctx.request_repaint_after(Duration::from_millis(16));
                 }
             } else if self.notice_icons.is_some() {
