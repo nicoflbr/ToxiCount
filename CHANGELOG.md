@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-18
+
 ### Added
 - **Reveal your new badges:** after the game the overlay shows "2 new badges: click to reveal" (also at the top of the statistics page). Every new badge, set and level up waits face down as a card glowing in its rarity color; a click turns it over with a flash, sparks and a chime, and shows the chat line that unlocked it. Share straight from the card.
 
