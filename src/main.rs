@@ -589,6 +589,15 @@ pub fn brand_title(ui: &mut egui::Ui, size: f32) {
     });
 }
 
+/// The whole overlay as a handle for moving it. Must be called before the contents are drawn:
+/// egui gives a press to the topmost widget, so a handle on top would swallow button clicks.
+/// It also senses clicks, so that a drag only starts once the mouse moves, not on every press.
+fn move_area(ui: &mut egui::Ui) -> egui::Response {
+    // Selectable labels would take the drag for themselves.
+    ui.style_mut().interaction.selectable_labels = false;
+    ui.interact(ui.max_rect(), ui.scope_id().with("drag"), egui::Sense::click_and_drag())
+}
+
 impl eframe::App for Overlay {
     fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
         [0.0, 0.0, 0.0, 0.0]
@@ -622,6 +631,11 @@ impl eframe::App for Overlay {
             .corner_radius(8.0)
             .inner_margin(10.0)
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(126, 248, 75, 80)));
+
+        // Outside the game the overlay can be moved with the mouse.
+        if move_area(ui).drag_started() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+        }
 
         let response = frame.show(ui, |ui| {
             ui.set_min_width(ui.available_width());
@@ -733,11 +747,6 @@ impl eframe::App for Overlay {
             }
         });
 
-        // Outside the game the overlay can be moved with the mouse.
-        let area = ui.interact(response.response.rect, ui.scope_id().with("drag"), egui::Sense::drag());
-        if area.drag_started() {
-            ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
-        }
         let height = response.response.rect.height() + 2.0;
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(300.0, height)));
     }
@@ -787,4 +796,55 @@ fn check_adapter(cfg: &config::Config) -> Box<dyn adapters::GameAdapter> {
 /// Last toxic message of a game; insults in other languages are shown in English.
 fn last_toxic(g: &store::Game) -> Option<String> {
     g.messages.iter().rev().find(|m| m.toxic && !m.own).map(|m| m.translation.clone().unwrap_or_else(|| m.text.clone()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Presses at `from`, releases at `to` (relative to the button center or the label center)
+    /// and returns (button clicked, move started).
+    fn press(on_button: bool, offset: egui::Vec2, travel: egui::Vec2) -> (bool, bool) {
+        let ctx = egui::Context::default();
+        let (mut clicked, mut moved) = (false, false);
+        let (mut button, mut label) = (egui::Rect::NOTHING, egui::Rect::NOTHING);
+        let mut time = 0.0;
+        let mut frame = |events: Vec<egui::Event>| {
+            time += 0.05;
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(300.0, 120.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                moved |= move_area(ui).drag_started();
+                egui::Frame::new().inner_margin(10.0).show(ui, |ui| {
+                    label = ui.label("Last game: win").rect;
+                    let b = ui.small_button("Quit");
+                    button = b.rect;
+                    clicked |= b.clicked();
+                });
+            });
+            output.textures_delta.clear();
+            if on_button { button.center() } else { label.center() }
+        };
+        frame(vec![]);
+        let from = frame(vec![]) + offset;
+        let to = from + travel;
+        let event = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![egui::Event::PointerMoved(from)]);
+        frame(vec![event(from, true)]);
+        frame(vec![egui::Event::PointerMoved(to)]);
+        frame(vec![event(to, false)]);
+        frame(vec![]);
+        (clicked, moved)
+    }
+
+    #[test]
+    fn overlay_buttons_are_clickable_and_the_rest_moves_the_window() {
+        assert_eq!(press(true, egui::Vec2::ZERO, egui::Vec2::ZERO), (true, false));
+        assert_eq!(press(true, egui::vec2(-8.0, -4.0), egui::Vec2::ZERO), (true, false));
+        assert_eq!(press(false, egui::Vec2::ZERO, egui::vec2(40.0, 10.0)), (false, true));
+    }
 }

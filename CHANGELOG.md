@@ -4,6 +4,9 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+- The overlay buttons (Statistics, Images, Quit and the reveal button) react when you click on them. Before, only a click right next to a button worked.
+
 ## [1.4.1] - 2026-12-18
 
 ### Fixed
