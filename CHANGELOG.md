@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-18
+
 ### Fixed
 - Text from an item tooltip next to the chat no longer ends up in a chat line, where a harmless ping could be counted as toxic. Pings with a cut-off champion name are recognized as pings.
 
@@ -124,7 +126,11 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.0...v1.4.1
+[1.4.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.2.1...v1.3.0
+[1.2.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nicoflbr/ToxiCount/compare/v0.1.0-beta.12...v1.0.0
