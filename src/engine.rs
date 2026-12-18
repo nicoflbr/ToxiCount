@@ -585,7 +585,9 @@ pub(crate) fn starts_like_ping(text: &str, players: &[adapters::Player]) -> bool
     }
     let first = champion_key(words[0]);
     let two = champion_key(&words[..words.len().min(2)].join(""));
-    players.iter().map(|p| champion_key(&p.character)).any(|c| c.len() >= 3 && (c == first || c == two))
+    // A name cut off by a gap: "Luci [censored] n +arrler" is "Lucian Barrier".
+    let cut = text.find(ocr::CENSORED).map(|i| champion_key(&text[..i])).filter(|c| c.len() >= 4);
+    players.iter().map(|p| champion_key(&p.character)).any(|c| c.len() >= 3 && (c == first || c == two || cut.as_ref().is_some_and(|h| c.starts_with(h.as_str()))))
 }
 
 /// Adds the messages the game hid and reported as zero-tolerance language, once per player and
@@ -673,6 +675,9 @@ mod team_tests {
         for t in ["Yone us [censored] Fkßh", "Nautilus Hexflash", "Miss Fortune Bullet", "yone"] {
             assert!(super::starts_like_ping(t, &players), "{t}");
         }
+        // A name cut off by a gap, but not typed chat before a hidden word.
+        assert!(super::starts_like_ping("Naut [censored] n +arrler", &players));
+        assert!(!super::starts_like_ping("shut [censored] up", &players));
         for t in ["yone you suck", "nautilus is so bad here", "gj", "ty", "Zed Flash"] {
             assert!(!super::starts_like_ping(t, &players), "{t}");
         }

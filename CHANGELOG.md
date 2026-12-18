@@ -4,6 +4,9 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+- Text from an item tooltip next to the chat no longer ends up in a chat line, where a harmless ping could be counted as toxic. Pings with a cut-off champion name are recognized as pings.
+
 ## [1.4.0] - 2026-12-18
 
 ### Added

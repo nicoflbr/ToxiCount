@@ -26,6 +26,7 @@ pub fn parse_lines(raw: &[OcrLine]) -> Vec<Line> {
         let head = &raw[i];
         let h = head.h.max(1.0);
         let mut last_y = head.y;
+        let mut row_end = text_end(head);
         let mut j = i + 1;
         while j < raw.len() && is_continuation(&raw[j].text) {
             let f = &raw[j];
@@ -34,6 +35,13 @@ pub fn parse_lines(raw: &[OcrLine]) -> Vec<Line> {
             if !same_row && !wrap {
                 break;
             }
+            // Text far to the right of the line so far belongs to the game UI (an item tooltip
+            // next to the chat: "Lucian B" + "UNCOMMON"), not to a gap left by a hidden word.
+            if same_row && f.x - row_end > MAX_GAP * h {
+                j += 1;
+                continue;
+            }
+            row_end = text_end(f);
             // A new image row is judged as a whole: the recognition splits system messages
             // into pieces ("Enemy c" + "has scoced an ace!") that look harmless on their own.
             if wrap && is_system(&row_text(raw, j)) {
@@ -61,6 +69,14 @@ pub fn parse_lines(raw: &[OcrLine]) -> Vec<Line> {
         i = j;
     }
     out
+}
+
+/// Widest gap within one chat line, in line heights: room for a long hidden word.
+const MAX_GAP: f32 = 18.0;
+
+/// Estimated right end of a piece of text (a character is about 0.6 line heights wide).
+fn text_end(l: &OcrLine) -> f32 {
+    l.x + l.text.chars().count() as f32 * 0.6 * l.h.max(1.0)
 }
 
 /// Typical parts of system messages in the chat (kills, objectives, hints),
@@ -403,5 +419,20 @@ mod tests {
         let o = |t: &str, x: f32| OcrLine { text: t.into(), x, y: 0.0, h: 34.0 };
         let raw = vec![o("[Team] A (Lux): you bastard", 174.0), o("1100", 900.0), o("1 ooo", 1000.0)];
         assert_eq!(parse_lines(&raw)[0].text, "you bastard");
+    }
+
+    #[test]
+    fn item_tooltip_not_appended() {
+        // 2026-12-18: the tooltip of an item next to the chat, read in the same image row.
+        let o = |t: &str, x: f32, y: f32, h: f32| OcrLine { text: t.into(), x, y, h };
+        let raw = reading_order(vec![
+            o("deadman (Ezreal): Luci", 174.0, 230.0, 26.0),
+            o("COMMON", 2084.0, 224.0, 32.0),
+            o("n +arrler", 532.0, 238.0, 20.0),
+        ]);
+        assert_eq!(parse_lines(&raw)[0].text, "Luci [censored] n +arrler");
+        // A hidden word in the middle of a line stays a gap.
+        let raw = vec![o("[Team] A (Lux): go", 174.0, 0.0, 34.0), o("yourself", 700.0, 0.0, 34.0)];
+        assert_eq!(parse_lines(&raw)[0].text, "go [censored] yourself");
     }
 }
