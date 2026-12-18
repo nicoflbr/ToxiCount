@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-18
+
 ### Added
 - **Animated story cards for games and overall stats:** the numbers light up one after another, a shine runs over the card and the logo glows. The export shows the still picture first and swaps in the GIF as soon as it is ready; the PNG stays available.
 
@@ -142,7 +144,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.3...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.3...v1.5.0
 [1.4.3]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.0...v1.4.1
