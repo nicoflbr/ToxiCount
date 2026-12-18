@@ -32,16 +32,16 @@ pub fn render_icon(port: u16, id: &str, target: &Path) -> Result<(), String> {
     render_sized(port, &format!("badge={id}&icon=1"), target, (192, 192), true)
 }
 
-/// Frames of the animated badge card (one loop of 2.4 s) and their size (half the story size).
+/// Frames of an animated card (one loop of 2.4 s) and their size (half the story size).
 const ANIM_FRAMES: u32 = 16;
 const ANIM_SIZE: (u32, u32) = (540, 960);
 
-/// Animated story card of a special badge as GIF: Edge draws all frames in one picture, one
+/// Animated story card as GIF (`query` as in `render`): Edge draws all frames in one picture, one
 /// under the other (`card?anim=16`), which is cut apart here.
-pub fn render_animated(port: u16, badge: &str, target: &Path) -> Result<(), String> {
+pub fn render_animated(port: u16, query: &str, target: &Path) -> Result<(), String> {
     let (w, h) = ANIM_SIZE;
     let strip = std::env::temp_dir().join(format!("toxicount-anim-{}.png", std::process::id()));
-    render_sized(port, &format!("badge={badge}&anim={ANIM_FRAMES}"), &strip, (w, h * ANIM_FRAMES), false)?;
+    render_sized(port, &format!("{query}&anim={ANIM_FRAMES}"), &strip, (w, h * ANIM_FRAMES), false)?;
     let result = encode_gif(&strip, target, w, h);
     let _ = std::fs::remove_file(&strip);
     result

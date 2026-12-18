@@ -29,7 +29,7 @@ fn lan_ip() -> Option<std::net::IpAddr> {
     (!ip.is_loopback() && !ip.is_unspecified()).then_some(ip)
 }
 
-/// Only PNGs and GIFs (animated badge cards) in the image folder and its `badges` subfolder are allowed.
+/// Only PNGs and GIFs (animated cards) in the image folder and its `badges` subfolder are allowed.
 fn valid_file(file: &str) -> bool {
     let name = file.strip_prefix("badges/").unwrap_or(file);
     name.len() > 4 && (name.ends_with(".png") || name.ends_with(".gif")) && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c)) && !name.contains("..")

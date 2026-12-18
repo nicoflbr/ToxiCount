@@ -237,7 +237,7 @@ pub fn badge_loop(port: u16, shared: Shared) {
             // Special badges also get an animated card for the phone.
             if crate::badges::special(&id) {
                 let file = format!("toxicount_badge_{id}.gif");
-                if let Err(e) = crate::image::render_animated(port, &id, &dir.join(&file)) {
+                if let Err(e) = crate::image::render_animated(port, &format!("badge={id}"), &dir.join(&file)) {
                     log(&format!("Animated badge image failed ({file}): {e}"));
                 }
             }

@@ -48,47 +48,30 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
     let game = param(query, "game").filter(|id| image::valid_id(id)).map(str::to_string);
     let badge = param(query, "badge").filter(|id| crate::badges::valid_id(id)).map(str::to_string);
 
-    // Animated story card of a special badge (GIF).
-    if path == "/api/export" && param(query, "anim").is_some() {
-        let response = match badge.as_deref().filter(|b| crate::badges::special(b)) {
-            None => tiny_http::Response::from_data(b"only for special badges".to_vec()).with_status_code(400),
-            Some(b) => {
-                let name = format!("toxicount_badge_{b}.gif");
-                let dir = image::dir().join("badges");
-                let _ = std::fs::create_dir_all(&dir);
-                let target = dir.join(&name);
-                match image::render_animated(port, b, &target).and_then(|_| std::fs::read(&target).map_err(|e| e.to_string())) {
-                    Ok(bytes) => tiny_http::Response::from_data(bytes)
-                        .with_header(header("Content-Type", "image/gif"))
-                        .with_header(header("X-File", &format!("badges/{name}")))
-                        .with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\""))),
-                    Err(e) => {
-                        crate::config::log(&format!("GIF export failed: {e}"));
-                        tiny_http::Response::from_data(format!("Export failed: {e}").into_bytes()).with_status_code(500)
-                    }
-                }
-            }
-        };
-        let _ = request.respond(response.with_header(header("Cache-Control", "no-store")));
-        return;
-    }
-
+    // Story card as PNG, or animated as GIF with `anim` (badges: only special ones).
     if path == "/api/export" {
+        let animated = param(query, "anim").is_some();
+        if animated && badge.as_deref().is_some_and(|b| !crate::badges::special(b)) {
+            let _ = request.respond(tiny_http::Response::from_string("only for special badges").with_status_code(400));
+            return;
+        }
         let (q, name, dir) = match (&game, &badge) {
-            (_, Some(b)) => (format!("badge={b}"), format!("toxicount_badge_{b}.png"), image::dir().join("badges")),
-            (Some(id), _) => (format!("game={id}"), format!("toxicount_{id}.png"), image::dir()),
-            _ => ("all=1".to_string(), "toxicount_all_games.png".to_string(), image::dir()),
+            (_, Some(b)) => (format!("badge={b}"), format!("toxicount_badge_{b}"), image::dir().join("badges")),
+            (Some(id), _) => (format!("game={id}"), format!("toxicount_{id}"), image::dir()),
+            _ => ("all=1".to_string(), "toxicount_all_games".to_string(), image::dir()),
         };
+        let (name, kind) = if animated { (name + ".gif", "image/gif") } else { (name + ".png", "image/png") };
         let _ = std::fs::create_dir_all(&dir);
         let target = dir.join(&name);
         let relative = if badge.is_some() { format!("badges/{name}") } else { name.clone() };
-        let response = match image::render(port, &q, &target).and_then(|_| std::fs::read(&target).map_err(|e| e.to_string())) {
+        let rendered = if animated { image::render_animated(port, &q, &target) } else { image::render(port, &q, &target) };
+        let response = match rendered.and_then(|_| std::fs::read(&target).map_err(|e| e.to_string())) {
             Ok(bytes) => tiny_http::Response::from_data(bytes)
-                .with_header(header("Content-Type", "image/png"))
+                .with_header(header("Content-Type", kind))
                 .with_header(header("X-File", &relative))
                 .with_header(header("Content-Disposition", &format!("attachment; filename=\"{name}\""))),
             Err(e) => {
-                crate::config::log(&format!("PNG export failed: {e}"));
+                crate::config::log(&format!("Image export failed ({name}): {e}"));
                 tiny_http::Response::from_data(format!("Export failed: {e}").into_bytes())
                     .with_status_code(500)
                     .with_header(header("Content-Type", "text/plain; charset=utf-8"))

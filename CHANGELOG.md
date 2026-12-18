@@ -4,6 +4,12 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- **Animated story cards for games and overall stats:** the numbers light up one after another, a shine runs over the card and the logo glows. The export shows the still picture first and swaps in the GIF as soon as it is ready; the PNG stays available.
+
+### Changed
+- The export buttons are now called "Export story", since they create a PNG and a GIF.
+
 ## [1.4.3] - 2026-12-18
 
 ### Changed

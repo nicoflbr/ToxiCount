@@ -59,6 +59,25 @@
   @keyframes pulse { 0%, 100% { transform: scale(.88); opacity: .55; } 50% { transform: scale(1.08); opacity: 1; } }
   @keyframes sweep { 0% { left: -60%; } 55%, 100% { left: 130%; } }
   @keyframes twinkle { 0%, 100% { transform: scale(0) rotate(0deg); opacity: 0; } 15% { transform: scale(1.1) rotate(45deg); opacity: 1; } 35% { transform: scale(0) rotate(90deg); opacity: 0; } }
+  /* Game and overall card (.live): only the animated version moves, the still PNG has none of this.
+     One loop lasts 2.4 s and ends where it starts; --d shifts an element within the loop. */
+  .live > .spark { display: none; }
+  .anim .live > .spark { display: block; animation-duration: 2.4s; }
+  .anim .live :is(.stat, .pill, .repo, .bar) { position: relative; }
+  .anim .live :is(.stat, .pill, .repo, .bar)::after { content: ""; position: absolute; top: -40%; bottom: -40%; width: 30%; left: -60%;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,var(--shine, .5)), transparent); transform: rotate(14deg);
+    animation: sweep 2.4s linear infinite calc(var(--t) - var(--d, 0s)) paused; }
+  .anim .live .stat { --shine: .11; } .anim .live .bar::after { width: 16%; }
+  .anim .live .stat .v { animation: glow 2.4s ease-in-out infinite calc(var(--t) - var(--d, 0s)) paused; }
+  .anim .live .stat:nth-child(1) { --d: 0s; } .anim .live .stat:nth-child(2) { --d: 2.1s; }
+  .anim .live .stat:nth-child(3) { --d: 1.8s; } .anim .live .stat:nth-child(4) { --d: 1.5s; }
+  .anim .live .bar { --d: 1.2s; } .anim .live .repo { --d: .9s; }
+  .anim .live .brand .icon { animation: logo 2.4s ease-in-out infinite var(--t) paused; }
+  .anim .live ~ .frame-border { animation: frame 2.4s ease-in-out infinite var(--t) paused; }
+  @keyframes glow { 0%, 60%, 100% { transform: scale(1); text-shadow: none; } 25% { transform: scale(1.06); text-shadow: 0 0 34px currentColor; } }
+  .stat .v { transform-origin: 0 60%; }
+  @keyframes logo { 0%, 100% { transform: scale(1) rotate(0deg); filter: drop-shadow(0 0 16px rgba(126,248,75,.3)); } 50% { transform: scale(1.08) rotate(-5deg); filter: drop-shadow(0 0 40px rgba(126,248,75,.9)); } }
+  @keyframes frame { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
   .brand { display: flex; align-items: center; gap: 22px; }
   .brand .icon { width: 116px; height: 116px; object-fit: contain; filter: drop-shadow(0 0 28px rgba(126,248,75,.35)); }
   .brand .word { height: 92px; }
@@ -150,6 +169,10 @@ const BRAND = `<div class="brand"><img class="icon" src="/logo.png" alt=""><img 
 const footer = right => `<div class="spacer"></div><footer><span>ToxiCount · LoL chat analysis</span><span>${right}</span></footer>
   <div class="repo"><span class="gh"></span>${REPO}</div>`;
 
+// Sparkles in the free area right of the result, for the animated card only.
+const LIVE_SPARKS = [[760, 350, 0], [900, 250, 0.7], [960, 400, 1.3], [840, 440, 1.8], [690, 440, 1.0]];
+const liveSparks = color => LIVE_SPARKS.map(([x, y, d]) => `<span class="spark" style="--glow:${color};color:${color};left:${x}px;top:${y}px;animation-delay:calc(var(--t, -0.5s) - ${d}s)">✦</span>`).join("");
+
 function gameCard(g) {
   const c = count([g]);
   const unlocked = badgesInGame(DATA.games, g.id), fun = funInGame(DATA, g.id);
@@ -165,7 +188,8 @@ function gameCard(g) {
     ${share(c)}
     ${badgeRow}
     ${insultLists([g], names.length ? 2 : 3, "No toxic messages. Clean game!")}
-    ${footer("Game card")}`;
+    ${footer("Game card")}
+    ${liveSparks({ win: "var(--pos)", loss: "var(--neg)" }[g.result] || "var(--gold)")}`;
 }
 
 function overallCard(games) {
@@ -179,7 +203,8 @@ function overallCard(games) {
     <div class="stats">${stat(c.positive, "positive", "pos")}${stat(c.negative, "negative", "neg")}${stat(c.toxic, "toxic", "tox")}${stat(real.length ? (c.toxic / real.length).toFixed(1) : "-", "toxic per game", "tox")}</div>
     ${share(c)}
     ${insultLists(real, 3, "No toxic messages yet.")}
-    ${footer("Overall stats")}`;
+    ${footer("Overall stats")}
+    ${liveSparks("var(--gold)")}`;
 }
 
 // The chosen title (or the level's title).
@@ -243,8 +268,10 @@ if (DATA && DATA.badge && new URLSearchParams(location.search).has("icon")) {
   el.innerHTML = badgeCard(DATA.badge);
 } else if (DATA && DATA.selected) {
   const g = DATA.games.find(x => x.id === DATA.selected);
+  el.classList.add("live");
   el.innerHTML = g ? gameCard(g) : '<div class="empty">Game not found</div>';
 } else if (DATA) {
+  el.classList.add("live");
   el.innerHTML = overallCard(DATA.games);
 }
 // Long insults with translations can overflow the card: drop entries from the longer list.

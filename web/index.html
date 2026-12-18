@@ -166,7 +166,7 @@
   </section>
 
   <section>
-    <h2>All games <a class="button" href="/api/export" data-export>Export PNG (story)</a> <a class="button" href="#" id="phone">Images on phone</a> <a class="button danger" href="#" id="reset">Reset statistics</a></h2>
+    <h2>All games <a class="button" href="/api/export" data-export>Export story</a> <a class="button" href="#" id="phone">Images on phone</a> <a class="button danger" href="#" id="reset">Reset statistics</a></h2>
     <div class="tiles" id="overall"></div>
   </section>
 
@@ -447,7 +447,7 @@ function detail() {
   const c = count(g);
   const toxic = g.messages.filter(m => m.toxic && !m.own);
   const chat = g.messages.filter(m => m.rating !== "ping"), pings = g.messages.length - chat.length;
-  let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export PNG (story)</a>
+  let html = `<b>${dateTime(g.start_ms)}</b> ${resultPill(g)} ${esc(g.champion)} <a class="button" href="/api/export?game=${encodeURIComponent(g.id)}" data-export>Export story</a>
     <p><span class="pos">${c.positive} positive</span> · <span class="neg">${c.negative} negative</span> · <span class="tox">${c.toxic} toxic</span> · <span class="muted">${c.neutral} neutral${c.pending ? ", " + c.pending + " pending" : ""}${pings ? ` · <a href="#" id="show-pings">${pings} pings ignored</a>` : ""}</span></p>`;
   if (toxic.length) {
     html += `<h2 style="margin-top:8px">Most original insults</h2>` + originalTable([g], "Not rated yet");
@@ -523,20 +523,23 @@ async function exportImage(url, button) {
     const file = r.headers.get("X-File") || "";
     const name = file.split("/").pop() || "toxicount.png";
     const image = URL.createObjectURL(await r.blob());
-    const badge = new URL(url, location.href).searchParams.get("badge");
-    const animated = badge && specialBadge(badge);
+    const anim = new URL(url, location.href), badge = anim.searchParams.get("badge");
+    anim.searchParams.set("anim", "1");
+    // Games and the overall stats are always animated, badges only if they are special.
+    const animated = !badge || specialBadge(badge);
     showShare(`<img id="share-img" src="${image}" alt=""><div id="share-links"><a class="button" href="${image}" download="${esc(name)}">Download PNG</a>${animated ? ' <span class="muted" id="share-anim">Animating...</span>' : ""}</div><div id="share-qr">${await qrBlock(file)}</div>`);
     if (button) button.textContent = label;
-    // Special badges: the animated card replaces the picture as soon as it is ready.
+    // The animated card replaces the picture as soon as it is ready, unless another card is open by then.
     if (animated) {
-      const a = await fetch(url + "&anim=1").catch(() => null);
-      const note = document.getElementById("share-anim");
-      if (!a || !a.ok) { if (note) note.textContent = "No animation"; }
-      else if (document.getElementById("share-img")) {
+      const img = document.getElementById("share-img"), note = document.getElementById("share-anim");
+      const a = await fetch(anim).catch(() => null);
+      if (!a || !a.ok) note.textContent = "No animation";
+      else if (img.isConnected) {
         const gifFile = a.headers.get("X-File") || "", gif = URL.createObjectURL(await a.blob());
-        document.getElementById("share-img").src = gif;
+        img.src = gif;
         note.outerHTML = `<a class="button" href="${gif}" download="${esc(gifFile.split("/").pop() || "toxicount.gif")}">Download GIF</a>`;
-        document.getElementById("share-qr").innerHTML = await qrBlock(gifFile);
+        const qr = await qrBlock(gifFile);
+        if (img.isConnected) document.getElementById("share-qr").innerHTML = qr;
       }
     }
   } catch (err) {

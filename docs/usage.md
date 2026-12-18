@@ -37,7 +37,7 @@ Switch it on in the setup, or run `toxicount.exe --install-autostart` once. This
 
 ## Images
 
-After every game ToxiCount saves a game card and an overall card as PNG in story format (1080 x 1920) to `Documents\ToxiCount\images`. **Images** in the overlay opens that folder; the statistics page has **Export PNG** buttons for any game and for all games. Rendering needs Microsoft Edge (it runs headless in the background).
+After every game ToxiCount saves a game card and an overall card as PNG in story format (1080 x 1920) to `Documents\ToxiCount\images`. **Images** in the overlay opens that folder; the statistics page has **Export story** buttons for any game and for all games; they also create an animated GIF (540 x 960). Rendering needs Microsoft Edge (it runs headless in the background).
 
 ### On your phone
 
