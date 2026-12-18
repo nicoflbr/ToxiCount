@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.4.3] - 2026-12-18
+
 ### Changed
 - The drop-down menus on the statistics page (title in the level box, local model in the rating section) use the dark ToxiCount look: the closed field has a green arrow and focus frame, and the open list is dark with a green selection.
 
@@ -134,7 +136,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.3...HEAD
+[1.4.3]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.3.0...v1.4.0

@@ -1,6 +1,6 @@
 [package]
 name = "toxicount"
-version = "1.4.2"
+version = "1.4.3"
 edition = "2024"
 license = "MIT"
 description = "Counts positive, negative and toxic chat messages in League of Legends, live and after every game."
