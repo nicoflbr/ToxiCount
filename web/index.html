@@ -91,8 +91,10 @@
   .world table td { padding: 4px 6px; } .world tr.me td { color: var(--accent); }
   input.name { background: #101317; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font: inherit; }
   #share { position: fixed; inset: 0; background: rgba(0,0,0,.7); display: none; align-items: center; justify-content: center; z-index: 10; }
-  #share .card { width: 380px; text-align: center; } #share svg.qr { width: 220px; height: 220px; background: #fff; padding: 12px; border-radius: 8px; }
-  #share img { max-width: 100%; max-height: 220px; border-radius: 6px; margin-bottom: 10px; }
+  #share .card { width: auto; min-width: 380px; max-width: 92vw; max-height: 96vh; overflow: auto; text-align: center; } #share svg.qr { width: 220px; height: 220px; background: #fff; padding: 12px; border-radius: 8px; }
+  #share img { display: block; margin: 0 auto 10px; max-width: 100%; max-height: calc(96vh - 240px); border-radius: 6px; }
+  #share .qr-mini { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 0; text-align: left; }
+  #share .qr-mini svg.qr { width: 96px; height: 96px; padding: 6px; flex-shrink: 0; } #share .qr-mini p { margin: 2px 0; max-width: 240px; }
 </style>
 </head>
 <body>
@@ -404,7 +406,7 @@ async function exportImage(url, button) {
     let qr = "";
     try {
       const q = await fetch("/api/qr?file=" + encodeURIComponent(file));
-      if (q.ok) { const j = await q.json(); qr = `<p class="muted">Scan with your phone (same Wi-Fi):</p>${j.svg}<p class="muted" style="font-size:11px;word-break:break-all">${esc(j.url)}</p>`; }
+      if (q.ok) { const j = await q.json(); qr = `<div class="qr-mini">${j.svg}<div><p class="muted">Scan with your phone (same Wi-Fi)</p><p class="muted" style="font-size:11px;word-break:break-all">${esc(j.url)}</p></div></div>`; }
       else qr = `<p class="muted">${esc(await q.text())}</p>`;
     } catch (e) {}
     showShare(`<img src="${image}" alt=""><div><a class="button" href="${image}" download="${esc(name)}">Download PNG</a></div>${qr}`);
