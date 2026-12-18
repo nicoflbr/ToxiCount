@@ -4,6 +4,11 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.2.1] - 2026-12-18
+
+### Changed
+- **Share dialog:** the exported image is shown much larger, so you can read your badge or story card; the QR code for the phone is small and sits next to the link.
+
 ## [1.2.0] - 2026-12-17
 
 ### Added
