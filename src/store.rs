@@ -125,6 +125,10 @@ pub struct Game {
     pub next_uid: u64,
     #[serde(alias = "nachrichten")]
     pub messages: Vec<Message>,
+    /// Badges decided when the game was over (see `achievements::decided_at_end`). Kept, so a
+    /// later correction does not take them away again.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub earned: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Serialize)]
@@ -153,6 +157,7 @@ impl Game {
             game_id: 0,
             next_uid: 0,
             messages: Vec::new(),
+            earned: Vec::new(),
         }
     }
 

@@ -4,6 +4,9 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+- "Nice." and "Wholesome Lobby" are only decided after the game, once every message is rated, and then kept. Before, they could be announced during a game and disappear again with the next message.
+
 ## [1.5.0] - 2026-12-18
 
 ### Added

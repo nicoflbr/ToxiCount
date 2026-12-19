@@ -136,12 +136,35 @@ pub fn all_games_live(shared: &Shared) -> Vec<Game> {
     games
 }
 
+/// Stores the badges that are decided when a game is over in its file (the last
+/// game, with `all` every stored game).
+fn keep_earned_badges(shared: &Shared, all: bool) {
+    // Locked the whole time, so a correction cannot write the same file in between.
+    let mut s = shared.lock().unwrap();
+    let s = &mut *s;
+    let live: Vec<String> = s.current.iter().chain(s.last.iter()).map(|g| g.id.clone()).collect();
+    if let Some(g) = s.last.as_mut() {
+        if crate::achievements::keep_earned(g) {
+            g.save();
+        }
+    }
+    if !all {
+        return;
+    }
+    for mut g in store::all_games() {
+        if !live.contains(&g.id) && crate::achievements::keep_earned(&mut g) {
+            g.save();
+        }
+    }
+}
+
 /// Checks every 10 seconds for newly unlocked badges, fun badges and level ups: hint in the
 /// overlay and a badge image.
 pub fn badge_loop(port: u16, shared: Shared) {
     use crate::achievements;
     // Keep the high-water mark: counts can drop for a moment (OCR correction, re-rating),
     // a badge only counts once.
+    keep_earned_badges(&shared, true);
     let games = all_games_live(&shared);
     let mut before = crate::badges::progress(&games);
     let mut fun_before: std::collections::BTreeSet<&'static str> =
@@ -152,6 +175,7 @@ pub fn badge_loop(port: u16, shared: Shared) {
     shared.lock().unwrap().level = Some(level_before);
     loop {
         std::thread::sleep(Duration::from_secs(10));
+        keep_earned_badges(&shared, false);
         let games = all_games_live(&shared);
         let now = crate::badges::progress(&games);
         let fun_now = achievements::unlocked(&games, &achievements::load_extras());

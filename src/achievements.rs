@@ -81,7 +81,7 @@ pub const DEFS: &[Def] = &[
     fun("collector", "Curator", "🖼️", "50 different insults in your collection", Epic),
     fun("pioneer", "Pioneer", "🧭", "Found a secret badge as one of the first 10 players worldwide (world leaderboard)", Legendary),
     // Secret.
-    secret("nice", "Nice.", "😏", "Exactly 69 messages in one game", "A number some people find funny.", Rare),
+    secret("nice", "Nice.", "😏", "A game that ended with exactly 69 messages", "A number some people find funny.", Rare),
     secret("leet", "1337", "🕶️", "1337 messages read in total", "Elite numbers.", Epic),
     secret("over-9000", "It's Over 9000!", "📈", "More than 9000 messages read in total", "What does the scouter say?", Legendary),
     secret("uno-reverse", "Uno Reverse", "🔄", "Someone answered with \"no u\"", "Return to sender.", Rare),
@@ -129,6 +129,30 @@ fn finished(g: &Game) -> bool {
     g.end_ms.is_some() && matches!(g.result.as_deref(), Some("win") | Some("loss"))
 }
 
+/// Badges that one more message could take away again. They are only decided once the game is
+/// over and every message is rated, and then stored in the game (`Game::earned`).
+pub fn decided_at_end(g: &Game) -> Vec<&'static str> {
+    let c = g.counts();
+    if g.end_ms.is_none() || g.result.as_deref() == Some("cancelled") || c.pending > 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    if c.positive + c.negative + c.neutral == 69 {
+        out.push("nice");
+    }
+    if c.positive >= 5 && c.negative == 0 && c.toxic == 0 {
+        out.push("wholesome-lobby");
+    }
+    out
+}
+
+/// Stores newly decided badges in the game. Returns whether anything changed.
+pub fn keep_earned(g: &mut Game) -> bool {
+    let new: Vec<String> = decided_at_end(g).into_iter().filter(|id| !g.earned.iter().any(|e| e == id)).map(str::to_string).collect();
+    g.earned.extend_from_slice(&new);
+    !new.is_empty()
+}
+
 /// Everything unlocked so far. `extras` are the ids found outside of games.
 pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
     let mut out = Unlocked::new();
@@ -147,8 +171,6 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
         let pings = others.iter().filter(|m| m.rating == Some(Rating::Ping)).count();
         let real: Vec<_> = others.iter().filter(|m| m.rating != Some(Rating::Ping)).collect();
         let toxic: Vec<_> = real.iter().filter(|m| m.toxic).collect();
-        let positive = real.iter().filter(|m| m.rating == Some(Rating::Positive)).count();
-        let negative = real.iter().filter(|m| m.rating == Some(Rating::Negative)).count();
         let toxic_senders: BTreeSet<_> = toxic.iter().map(|m| m.sender.as_str()).collect();
         let count_word = |list: &[&str]| real.iter().filter(|m| has_word(&m.text, list)).count();
         let win = g.result.as_deref() == Some("win");
@@ -157,8 +179,11 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
         if count_word(&["gg", "wp", "ggwp", "ggs", "gj"]) >= 3 {
             hit("good-sport", g, &mut out);
         }
-        if positive >= 5 && negative == 0 && toxic.is_empty() {
-            hit("wholesome-lobby", g, &mut out);
+        let decided = decided_at_end(g);
+        for id in ["nice", "wholesome-lobby"] {
+            if decided.contains(&id) || g.earned.iter().any(|e| e == id) {
+                hit(id, g, &mut out);
+            }
         }
         if finished(g) && real.is_empty() {
             hit("silent-treatment", g, &mut out);
@@ -190,9 +215,6 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
         }
         if real.len() >= 60 {
             hit("chatroom", g, &mut out);
-        }
-        if real.len() == 69 {
-            hit("nice", g, &mut out);
         }
         if pings >= 40 {
             hit("ping-pong", g, &mut out);
@@ -609,6 +631,30 @@ mod tests {
         for id in ["punching-bag", "lobby-unanimous", "wholesome-lobby", "marathon", "speedrun", "konami"] {
             assert!(!u.contains_key(id), "{id}");
         }
+    }
+
+    #[test]
+    fn decided_after_the_game_and_kept() {
+        let msgs = |n: usize| (0..n).map(|i| msg("A (Zed)", &format!("hi {i}"), Rating::Positive, false)).collect::<Vec<_>>();
+        let has = |g: &Game, id: &str| unlocked(std::slice::from_ref(g), &BTreeSet::new()).contains_key(id);
+        let mut g = game("g1", noon(), 30, "win", msgs(69));
+        // Still running: not decided yet.
+        let end = g.end_ms.take();
+        assert!(!keep_earned(&mut g) && !has(&g, "nice") && !has(&g, "wholesome-lobby"));
+        // Over, but one message is not rated yet (it could be a ping or an insult).
+        g.end_ms = end;
+        g.messages[0].rating = None;
+        assert!(!keep_earned(&mut g) && !has(&g, "nice") && !has(&g, "wholesome-lobby"));
+        g.messages[0].rating = Some(Rating::Positive);
+        assert!(has(&g, "nice") && has(&g, "wholesome-lobby"));
+        assert!(keep_earned(&mut g) && !keep_earned(&mut g));
+        // Stays after a correction and after saving and loading.
+        g.messages[0].rating = Some(Rating::Ping);
+        g.messages[1].rating = Some(Rating::Negative);
+        let g: Game = serde_json::from_str(&serde_json::to_string(&g).unwrap()).unwrap();
+        assert!(has(&g, "nice") && has(&g, "wholesome-lobby"));
+        // A game that went on to 70 messages does not count.
+        assert!(!has(&game("g2", noon(), 30, "win", msgs(70)), "nice"));
     }
 
     #[test]
