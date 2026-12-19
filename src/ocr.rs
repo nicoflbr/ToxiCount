@@ -15,6 +15,8 @@ pub struct Reader {
     engine: OcrEngine,
     threshold: u8,
     debug: bool,
+    /// Also save the captured image (7 MB each time), only for the check modes.
+    save_image: bool,
 }
 
 /// A line as returned by the text recognition, with its position in the image (pixels).
@@ -50,14 +52,14 @@ impl Reader {
             OcrEngine::TryCreateFromLanguage(&language)
         }
         .map_err(|e| format!("OCR not available: {e}"))?;
-        Ok(Reader { engine, threshold: cfg.ocr_threshold, debug: cfg.ocr_debug })
+        Ok(Reader { engine, threshold: cfg.ocr_threshold, debug: cfg.ocr_debug, save_image: false })
     }
 
     /// Recognized text of a region, line by line with position, without chat parsing.
     pub fn read_raw(&self, region: &Region) -> Result<Vec<OcrLine>, String> {
         let (w, h, pixels) = capture(region)?;
         let (w2, h2, image) = prepare(w, h, &pixels, self.threshold);
-        if self.debug {
+        if self.save_image {
             let dir = crate::config::data_dir();
             let _ = std::fs::write(dir.join("ocr_last.bmp"), bmp(w2, h2, &image));
         }
@@ -93,9 +95,7 @@ impl Reader {
             if !content.is_empty() {
                 use std::io::Write;
                 let path = dir.join("ocr_history.txt");
-                if std::fs::metadata(&path).map(|m| m.len() > 2_000_000).unwrap_or(false) {
-                    let _ = std::fs::remove_file(&path);
-                }
+                rotate(&path, &dir.join("ocr_history.old.txt"), 2_000_000);
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                     let _ = writeln!(f, "=== {}\n{}", chrono::Local::now().format("%H:%M:%S%.3f"), content.join("\n"));
                 }
@@ -106,7 +106,15 @@ impl Reader {
 
     pub fn with_debug(mut self) -> Self {
         self.debug = true;
+        self.save_image = true;
         self
+    }
+}
+
+/// Moves a file that has grown beyond `max` bytes to `old`, replacing the one kept there.
+fn rotate(path: &std::path::Path, old: &std::path::Path, max: u64) {
+    if std::fs::metadata(path).map(|m| m.len() > max).unwrap_or(false) {
+        let _ = std::fs::rename(path, old);
     }
 }
 
@@ -229,6 +237,42 @@ pub fn reading_order(mut lines: Vec<OcrLine>) -> Vec<OcrLine> {
 
 /// Placeholder for a word hidden by the game.
 pub const CENSORED: &str = "[censored]";
+
+/// Common chat words in which the recognition reads "t" as "c" (League's font), whole words only.
+/// Left out on purpose: "noc" (Nocturne) and other readings that are words themselves.
+const MISREADS: &[(&str, &str)] = &[
+    ("cy", "ty"), ("donc", "dont"), ("don'c", "don't"), ("doesnc", "doesnt"), ("didnc", "didnt"), ("isnc", "isnt"),
+    ("wonc", "wont"), ("canc", "cant"), ("can'c", "can't"), ("cype", "type"), ("thac", "that"), ("whac", "what"),
+    ("jusc", "just"), ("bcw", "btw"),
+];
+
+/// Corrects `MISREADS` and keeps the case. "donc" is also French ("so"), so it only becomes
+/// "dont" next to an English word and without a French one.
+pub fn fix_misreads(text: &str) -> String {
+    const ENGLISH: &[&str] = &["i", "you", "u", "we", "they", "he", "she", "it", "the", "to", "my", "this", "that", "and", "if", "in", "is", "pls", "please", "why", "just"];
+    const FRENCH: &[&str] = &["je", "tu", "il", "elle", "nous", "vous", "ils", "est", "c'est", "pas", "le", "la", "les", "un", "une", "des", "et", "que", "qui", "mais", "ca", "ça", "va", "faut", "moi", "toi", "j'ai", "du", "de"];
+    let bare = |w: &str| w.trim_matches(|c: char| !c.is_alphanumeric()).to_lowercase();
+    let has = |list: &[&str]| text.split_whitespace().any(|w| list.contains(&bare(w).as_str()));
+    let mut out = String::with_capacity(text.len());
+    for part in text.split_inclusive(char::is_whitespace) {
+        let word = part.trim_matches(|c: char| !c.is_alphanumeric());
+        let lower = word.to_lowercase();
+        let hit = MISREADS.iter().find(|(wrong, _)| *wrong == lower);
+        match hit {
+            Some((wrong, right)) if *wrong != "donc" || (has(ENGLISH) && !has(FRENCH)) => {
+                // Wrong and right have the same length: only the changed letters are replaced.
+                let fixed: String = word
+                    .chars()
+                    .zip(wrong.chars().zip(right.chars()))
+                    .map(|(c, (w, r))| if w == r { c } else if c.is_uppercase() { r.to_ascii_uppercase() } else { r })
+                    .collect();
+                out.push_str(&part.replacen(word, &fixed, 1));
+            }
+            _ => out.push_str(part),
+        }
+    }
+    out
+}
 
 /// Player name of a sender like "Shaclowns (Shaco)", normalized.
 pub fn sender_name(sender: &str) -> String {
@@ -801,6 +845,42 @@ mod tests {
         assert!(is_own_sender("Shaclowns (Shaco)", "ShacIowns"));
         assert!(is_own_sender("Shaclowli (yacö)", "ShacIowns"));
         assert!(!is_own_sender("ScoobySniffer (Cassiopeia)", "ShacIowns"));
+    }
+
+    #[test]
+    fn misreads() {
+        for (read, fixed) in [
+            ("cy", "ty"),
+            ("CY!", "TY!"),
+            ("cy atrox", "ty atrox"),
+            ("i donc play top", "i dont play top"),
+            ("you miss 100% of the shots you donc take", "you miss 100% of the shots you dont take"),
+            ("still winable bcw", "still winable btw"),
+            ("blitz doesnc deserve a ff", "blitz doesnt deserve a ff"),
+            // French, names and ordinary words stay.
+            ("donc", "donc"),
+            ("donc tu fais quoi", "donc tu fais quoi"),
+            ("il est mort donc we lose", "il est mort donc we lose"),
+            ("noc ult", "noc ult"),
+            ("cya  nancy [censored]", "cya  nancy [censored]"),
+        ] {
+            assert_eq!(fix_misreads(read), fixed);
+        }
+    }
+
+    #[test]
+    fn history_is_kept_once() {
+        let dir = std::env::temp_dir().join(format!("toxicount-rotate-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (path, old) = (dir.join("h.txt"), dir.join("h.old.txt"));
+        std::fs::write(&old, "older").unwrap();
+        std::fs::write(&path, "12345").unwrap();
+        rotate(&path, &old, 5);
+        assert!(path.exists(), "not over the limit yet");
+        rotate(&path, &old, 4);
+        assert!(!path.exists());
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), "12345");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

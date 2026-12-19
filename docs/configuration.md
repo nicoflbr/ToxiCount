@@ -18,7 +18,7 @@ Without an entry the adapter's default is used.
 |---|---|
 | `game` | Which adapter to use: `"auto"` (default, the first game that runs) or an id like `"lol"` |
 | `ocr_threshold` | 0 to 255; turns bright text into black on white before recognition. 0 disables it |
-| `ocr_debug` | `true` writes the last image, the recognized text and a log of all frames (`ocr_history.txt`) to the data folder. Useful for bug reports |
+| `ocr_debug` | `true` writes the recognized text and a log of all frames (`ocr_history.txt`, the previous part as `ocr_history.old.txt`) to the data folder. Useful for bug reports |
 
 ## Other options
 

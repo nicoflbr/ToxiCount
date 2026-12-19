@@ -752,9 +752,9 @@ fn context_before(game: &Game, uid: u64) -> Vec<claude::Input> {
 /// changed while running (setup window, statistics page). When Claude fails and the local
 /// fallback is on, the local model rates for the next 5 minutes, then Claude is tried again.
 /// Rates the originality of up to one batch of insults that still need it, running games
-/// first. Returns whether there was anything to do.
+/// first. Returns whether there was anything to do, an error if the backend failed.
 /// Stored games are only searched with `archive`, the running and the last game always.
-fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries: &mut HashMap<(String, u64), u32>, archive: bool) -> bool {
+fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries: &mut HashMap<(String, u64), u32>, archive: bool) -> Result<bool, String> {
     let by_claude = !backend.is_local();
     let wanted = |g: &Game, m: &store::Message| m.needs_originality(by_claude) && tries.get(&(g.id.clone(), m.uid)).copied().unwrap_or(0) < 3;
     let batch = backend.batch_size();
@@ -770,7 +770,7 @@ fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries:
         };
         games = store::all_games().into_iter().filter(|g| !skip.contains(&g.id) && g.messages.iter().any(|m| wanted(g, m))).collect();
     }
-    let Some(game_type) = games.first().map(|g| g.game.clone()) else { return false };
+    let Some(game_type) = games.first().map(|g| g.game.clone()) else { return Ok(false) };
     let mut job: Vec<(String, u64)> = Vec::new();
     let mut insults: Vec<claude::Insult> = Vec::new();
     for g in games.iter().filter(|g| g.game == game_type) {
@@ -791,7 +791,7 @@ fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries:
         Ok(s) => s,
         Err(e) => {
             log(&format!("Originality rating failed ({}): {e}", backend.label()));
-            return false;
+            return Err(e);
         }
     };
     let apply = |game: &mut Game, tries: &mut HashMap<(String, u64), u32>| {
@@ -834,7 +834,7 @@ fn catch_up_originality(shared: &Shared, backend: &crate::rater::Backend, tries:
         }
     }
     log(&format!("Originality rated: {rated} of {} insults ({})", job.len(), backend.label()));
-    true
+    Ok(true)
 }
 
 pub fn rating_loop(cfg: Config, shared: Shared) {
@@ -845,6 +845,8 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
     let mut primary_down_until = Instant::now();
     let mut last_archive_check = Instant::now() - Duration::from_secs(3600);
     let mut next_archive_originality = Instant::now();
+    // After an error (e.g. usage limit reached) the originality waits, new messages do not.
+    let mut originality_pause_until = Instant::now();
     let mut originality_tries: HashMap<(String, u64), u32> = HashMap::new();
     loop {
         std::thread::sleep(Duration::from_secs(2));
@@ -862,6 +864,7 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
             choice = Some(current);
             // Another backend may manage the insults the last one gave no score for.
             originality_tries.clear();
+            originality_pause_until = Instant::now();
             primary_down_until = Instant::now();
             pause_until = Instant::now();
         }
@@ -918,10 +921,13 @@ pub fn rating_loop(cfg: Config, shared: Shared) {
         if job.is_empty() {
             // 3. Nothing to rate: insults still without originality (older games, or rated by the local model).
             //    Not during a game: a catch-up call would hold up the rating of new messages.
-            if !shared.lock().unwrap().in_game {
+            if !shared.lock().unwrap().in_game && Instant::now() >= originality_pause_until {
                 let archive = Instant::now() >= next_archive_originality;
                 let found = catch_up_originality(&shared, backend, &mut originality_tries, archive);
-                if archive && !found {
+                if found.is_err() {
+                    originality_pause_until = Instant::now() + Duration::from_secs(30);
+                }
+                if archive && found != Ok(true) {
                     next_archive_originality = Instant::now() + Duration::from_secs(120);
                 }
             }

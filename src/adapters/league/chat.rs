@@ -1,6 +1,6 @@
 //! League of Legends in-game chat: turning OCR lines into chat messages, and alt-click pings.
 
-use crate::ocr::{Line, OcrLine, CENSORED};
+use crate::ocr::{fix_misreads, Line, OcrLine, CENSORED};
 
 /// Parses a single OCR line with text, e.g. `[12:34] [All] Name (Ahri): text`.
 #[cfg(test)]
@@ -65,6 +65,7 @@ pub fn parse_lines(raw: &[OcrLine]) -> Vec<Line> {
         if line.text.is_empty() {
             line.text = CENSORED.to_string();
         }
+        line.text = fix_misreads(&line.text);
         out.push(line);
         i = j;
     }
@@ -98,6 +99,8 @@ const SYSTEM_TEXTS: &[&str] = &[
     // "We've filtered a message from X containing zero-tolerance language. They are muted for
     // the rest of the game and will no longer see any chat messages." (wraps over two lines)
     "filtered a message", "zero-tolerance", "zero tolerance", "are muted", "no longer see any chat",
+    // "X has muted themselves and won't be able to type any messages in chat.", "X has unmuted."
+    "muted themselves", "has muted", "has unmuted", "be able to type", "any messages in",
 ];
 
 /// The player named in League's notice "We've filtered a message from X containing
@@ -364,6 +367,22 @@ mod tests {
         assert_eq!(filtered_sender(&raw[1].text).as_deref(), Some("iczfaceroll"));
         assert_eq!(filtered_sender("We've filtered a message from Scavenger 1995 containing zero-tolerance").as_deref(), Some("Scavenger 1995"));
         assert_eq!(filtered_sender("We've filtered a message fco"), None);
+    }
+
+    /// Mute notices from the games of 2026-12-18 and 19 are not part of the message above.
+    #[test]
+    fn mute_notices_not_appended() {
+        let o = |t: &str, y: f32, h: f32| OcrLine { text: t.into(), x: 172.0, y, h };
+        for notice in [
+            "Lex00 has muted themselves and won't be able to cype any messages in chat.",
+            "LexOO has muted themselves and w n't be able to type a",
+            "Bumsebiene 1989 has unmuted.",
+        ] {
+            let raw = vec![o("[Team] Johtaja (Jax): gtfo", 316.0, 34.0), o(notice, 360.0, 26.0)];
+            assert_eq!(parse_lines(&raw)[0].text, "gtfo", "{notice}");
+        }
+        let raw = vec![o("[Team] Johtaja (Jax): cy", 316.0, 34.0)];
+        assert_eq!(parse_lines(&raw)[0].text, "ty");
     }
 
     /// Lines from a real game on 2026-12-14.

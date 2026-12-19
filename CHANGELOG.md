@@ -4,6 +4,14 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Fixed
+- League's notices "X has muted themselves and won't be able to type any messages in chat." and "X has unmuted." are no longer attached to the chat message above them, which could change its rating.
+- Common words in which the text recognition reads "t" as "c" are corrected ("cy" to "ty", "donc" to "dont"), so a "ty" counts as positive again. French "donc" stays.
+- After an error such as a reached usage limit, the originality rating waits 30 seconds instead of asking again every few seconds.
+
+### Changed
+- `ocr_debug` no longer saves the captured image during games (about 7 MB every 1.5 seconds), and the previous part of the text log is kept as `ocr_history.old.txt` instead of being deleted.
+
 ## [1.5.1] - 2026-12-19
 
 ### Fixed
