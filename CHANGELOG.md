@@ -4,6 +4,9 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- When a badge is unlocked, the whole overlay flashes softly in the badge colour (twice for ordinary badges, three times for special ones), without changing its size.
+
 ### Fixed
 - League's notices "X has muted themselves and won't be able to type any messages in chat." and "X has unmuted." are no longer attached to the chat message above them, which could change its rating.
 - Common words in which the text recognition reads "t" as "c" are corrected ("cy" to "ty", "donc" to "dont"), so a "ty" counts as positive again. French "donc" stays.

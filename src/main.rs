@@ -518,10 +518,22 @@ fn glow_secs(special: bool) -> f32 {
     if special { 4.5 } else { 2.5 }
 }
 
+/// Strength (0.0 to 1.0) of the flash of the whole overlay after a new badge: soft pulses,
+/// two for ordinary badges and three for special ones, each 0.8 s. Zero before and after.
+fn overlay_flash(age: f32, special: bool) -> f32 {
+    const PULSE_SECS: f32 = 0.8;
+    let pulses = if special { 3 } else { 2 };
+    if !(0.0..pulses as f32 * PULSE_SECS).contains(&age) {
+        return 0.0;
+    }
+    let phase = (age % PULSE_SECS) / PULSE_SECS;
+    (std::f32::consts::PI * phase).sin().powi(2)
+}
+
 /// Glow behind a badge picture: a ring that bursts outwards once, then a soft pulsing halo
 /// that fades out. Gold for ordinary badges, violet for special ones.
 fn badge_glow(painter: &egui::Painter, center: egui::Pos2, side: f32, age: f32, special: bool) {
-    let color = if special { egui::Color32::from_rgb(185, 140, 255) } else { GOLD };
+    let color = if special { VIOLET } else { GOLD };
     let life = glow_secs(special);
     if age < 0.7 {
         let t = age / 0.7;
@@ -568,7 +580,7 @@ fn badge_notice(ui: &mut egui::Ui, n: &engine::BadgeNotice, icons: &[egui::Textu
     }
     if age < NAME_SECS && !n.title.is_empty() {
         let alpha = ((NAME_SECS - age) / 0.4).clamp(0.0, 1.0) * (age / 0.25).min(1.0);
-        let color = if n.special { egui::Color32::from_rgb(185, 140, 255) } else { GOLD };
+        let color = if n.special { VIOLET } else { GOLD };
         ui.add(egui::Label::new(egui::RichText::new(&n.title).color(color.gamma_multiply(alpha)).strong().size(13.0)).truncate());
     }
 }
@@ -576,6 +588,8 @@ fn badge_notice(ui: &mut egui::Ui, n: &engine::BadgeNotice, icons: &[egui::Textu
 // Colors from the logo (same as the statistics page and the story cards).
 pub const BRAND: egui::Color32 = egui::Color32::from_rgb(126, 248, 75);
 pub const GOLD: egui::Color32 = egui::Color32::from_rgb(209, 173, 54);
+/// Violet for special badges.
+pub const VIOLET: egui::Color32 = egui::Color32::from_rgb(185, 140, 255);
 pub const POSITIVE: egui::Color32 = egui::Color32::from_rgb(69, 214, 230);
 pub const RED: egui::Color32 = egui::Color32::from_rgb(255, 77, 94);
 pub const GREY: egui::Color32 = egui::Color32::from_rgb(150, 156, 172);
@@ -626,8 +640,21 @@ impl eframe::App for Overlay {
             ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(in_game));
         }
 
+        // A new badge flashes the whole overlay: the fill takes a little of the badge colour and
+        // the border gets thicker. The extra border is painted inside the frame, so the layout
+        // (and the window size) does not change.
+        let flash = badge.as_ref().map_or(0.0, |n| overlay_flash(n.since.elapsed().as_secs_f32(), n.special));
+        let flash_color = if badge.as_ref().is_some_and(|n| n.special) { VIOLET } else { GOLD };
+        let mix = |from: u8, to: u8, t: f32| (from as f32 + (to as f32 - from as f32) * t).round() as u8;
+        let tint = 0.18 * flash;
+        let fill = egui::Color32::from_rgba_unmultiplied(
+            mix(11, flash_color.r(), tint),
+            mix(13, flash_color.g(), tint),
+            mix(16, flash_color.b(), tint),
+            if in_game { 170 } else { 225 },
+        );
         let frame = egui::Frame::new()
-            .fill(egui::Color32::from_rgba_unmultiplied(11, 13, 16, if in_game { 170 } else { 225 }))
+            .fill(fill)
             .corner_radius(8.0)
             .inner_margin(10.0)
             .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgba_unmultiplied(126, 248, 75, 80)));
@@ -747,6 +774,11 @@ impl eframe::App for Overlay {
             }
         });
 
+        if flash > 0.0 {
+            let stroke = egui::Stroke::new(1.0 + 2.0 * flash, flash_color.gamma_multiply(flash));
+            ui.painter().rect_stroke(response.response.rect, 8.0, stroke, egui::StrokeKind::Inside);
+        }
+
         let height = response.response.rect.height() + 2.0;
         ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(300.0, height)));
     }
@@ -839,6 +871,28 @@ mod tests {
         frame(vec![event(to, false)]);
         frame(vec![]);
         (clicked, moved)
+    }
+
+    #[test]
+    fn overlay_flash_pulses_then_stops() {
+        for (special, pulses) in [(false, 2), (true, 3)] {
+            // Count the pulses: one rising crossing of 0.5 per pulse.
+            let (mut count, mut above, mut t) = (0, false, 0.0_f32);
+            while t < 4.0 {
+                let v = overlay_flash(t, special);
+                assert!((0.0..=1.0).contains(&v), "flash {v} at {t}");
+                if v >= 0.5 && !above {
+                    count += 1;
+                }
+                above = v >= 0.5;
+                t += 0.001;
+            }
+            assert_eq!(count, pulses);
+            assert_eq!(overlay_flash(0.0, special), 0.0);
+            assert_eq!(overlay_flash(-1.0, special), 0.0);
+            assert_eq!(overlay_flash(pulses as f32 * 0.8, special), 0.0);
+            assert_eq!(overlay_flash(4.0, special), 0.0);
+        }
     }
 
     #[test]
