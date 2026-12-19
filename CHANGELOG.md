@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-19
+
 ### Fixed
 - "Nice." and "Wholesome Lobby" are only decided after the game, once every message is rated, and then kept. Before, they could be announced during a game and disappear again with the next message.
 
@@ -147,7 +149,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.3...v1.5.0
 [1.4.3]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.2...v1.4.3
 [1.4.2]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.1...v1.4.2
