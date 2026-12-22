@@ -4,6 +4,11 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.6.1] - 2026-12-22
+
+### Fixed
+- Image export no longer reports a failure when Edge exits shortly before the picture is written; it waits up to 10 seconds for the finished file.
+
 ## [1.6.0] - 2026-12-22
 
 ### Added
@@ -169,7 +174,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.1...HEAD
+[1.6.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.0...v1.5.1
