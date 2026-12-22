@@ -15,7 +15,9 @@
 
 // Secret badges of the client (src/achievements.rs). Only these are recorded.
 export const SECRET_BADGES = ["nice", "leet", "over-9000", "uno-reverse", "caps-lock", "novelist", "broken-record", "groundhog-day",
-  "fourth-wall", "clown-fiesta", "lobby-unanimous", "midnight", "unlucky", "festive-flame", "konami", "april-fools"];
+  "fourth-wall", "clown-fiesta", "lobby-unanimous", "midnight", "unlucky", "festive-flame", "konami", "april-fools",
+  "skill-issue", "uninstall", "touch-grass", "yo-mama", "riddler", "never-surrender",
+  "dont-panic", "make-a-wish", "trick-or-treat", "valentine", "pi-day", "leap-day"];
 
 /// Rank of one player per badge among all finders (earliest first; ties by id, so the order is
 /// fixed) and how many players found it. Rows: {badge, player_id, found_ms} of current players.

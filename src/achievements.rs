@@ -72,7 +72,19 @@ pub const DEFS: &[Def] = &[
     fun("speedrun", "Speedrun", "⚡", "A finished game shorter than 20 minutes", Common),
     fun("night-owl", "Night Owl", "🦉", "Started a game between midnight and 5 am", Common),
     fun("early-bird", "Early Bird", "🐦", "Started a game between 5 and 8 am", Common),
+    fun("diff-checker", "Diff Checker", "📏", "3 messages about a \"diff\" or \"gap\" in one game", Common),
+    fun("my-bad", "Apology Accepted", "🙏", "3 apologies (\"sorry\", \"mb\") in one game", Common),
+    fun("polite-society", "Polite Society", "🎩", "5 messages with \"please\" or \"thanks\" in one game", Common),
+    fun("laugh-track", "Laugh Track", "😂", "5 messages with a laugh (\"lol\", \"xd\", \"haha\") in one game", Common),
+    fun("monologue", "Monologue", "🎤", "One player wrote 20 messages in one game", Rare),
+    fun("jekyll-hyde", "Jekyll and Hyde", "🎭", "The same player was both positive and toxic in one game", Rare),
+    fun("first-blood", "First Blood", "🩸", "The very first message of a game was toxic", Rare),
+    fun("last-word", "The Last Word", "🚪", "The very last message of a game was toxic", Rare),
+    fun("friendly-fire", "Friendly Fire", "🎯", "3 toxic messages from your own team in one game", Rare),
+    fun("equal-opportunity", "Equal Opportunity", "⚖️", "Both teams were toxic in one game", Rare),
     // Across games.
+    fun("just-one-more", "Just One More", "🎲", "5 games on one day", Rare),
+    fun("redemption-arc", "Redemption Arc", "🌅", "Won after 3 or more losses in a row", Rare),
     fun("hot-streak", "On Fire", "🔥", "3 wins in a row", Rare),
     fun("losers-queue", "Loser's Queue", "💀", "3 losses in a row (it's not you, it's them)", Common),
     fun("zen-master", "Zen Master", "☯️", "3 clean games in a row", Epic),
@@ -97,6 +109,18 @@ pub const DEFS: &[Def] = &[
     secret("festive-flame", "Festive Flame", "🎄", "Insulted on Christmas or New Year", "Peace on earth? Not in this lobby.", Epic),
     secret("konami", "Up Up Down Down", "🎮", "Entered the Konami code on the statistics page", "A code older than League.", Epic),
     secret("april-fools", "Fooled", "🃏", "Opened the statistics on April 1", "Nothing is what it seems on one day a year.", Epic),
+    secret("skill-issue", "Skill Issue", "🧩", "Someone diagnosed a \"skill issue\"", "The shortest diagnosis in gaming.", Common),
+    secret("uninstall", "Disk Cleanup", "🗑️", "Someone told someone to uninstall", "Free up some space.", Common),
+    secret("touch-grass", "Touch Grass", "🌱", "Someone recommended touching grass", "Nature is calling.", Rare),
+    secret("yo-mama", "Family Business", "👵", "An insult that brought somebody's mother into it", "Leave the family out of this.", Rare),
+    secret("riddler", "The Riddler", "❓", "A message of nothing but 3 or more question marks", "Many questions, no words.", Rare),
+    secret("never-surrender", "Never Surrender", "🛡️", "Won a game with 3 or more calls to surrender", "They had already given up.", Rare),
+    secret("dont-panic", "Don't Panic", "🐬", "A game that lasted exactly 42 minutes", "The answer to everything, in minutes.", Epic),
+    secret("make-a-wish", "Make a Wish", "🌠", "Started a game at 11:11 or 22:22", "Look at the clock at the right moment.", Epic),
+    secret("trick-or-treat", "Trick or Treat", "🎃", "Played on Halloween", "Boo.", Epic),
+    secret("valentine", "Love Is in the Air", "💘", "A positive message on Valentine's Day", "Roses are red, minions are blue.", Epic),
+    secret("pi-day", "Irrational", "🥧", "Played on March 14", "3.14159...", Epic),
+    secret("leap-day", "Leap of Faith", "🐸", "Played on February 29", "Rarer than a good teammate.", Legendary),
 ];
 
 pub fn def(id: &str) -> Option<&'static Def> {
@@ -112,6 +136,35 @@ fn words(text: &str) -> Vec<String> {
 
 fn has_word(text: &str, list: &[&str]) -> bool {
     words(text).iter().any(|w| list.contains(&w.as_str()))
+}
+
+/// Whether one of the phrases occurs as whole words, whatever the punctuation.
+fn has_phrase(text: &str, list: &[&str]) -> bool {
+    let t = format!(" {} ", words(text).join(" "));
+    list.iter().any(|p| t.contains(&format!(" {p} ")))
+}
+
+// Rules about one message, used to unlock a badge and to show the chat line behind it.
+const DIFF: &[&str] = &["diff", "gap"];
+const SORRY: &[&str] = &["sorry", "sry", "mb", "my bad"];
+const POLITE: &[&str] = &["please", "pls", "plz", "thanks", "thank you", "thx", "ty", "tysm"];
+const SURRENDER: &[&str] = &["ff", "ff15", "surrender", "ffs15"];
+const SKILL_ISSUE: &[&str] = &["skill issue", "skill issues"];
+const UNINSTALL: &[&str] = &["uninstall", "uninstalling", "uninstalled", "deinstall"];
+const GRASS: &[&str] = &["touch grass", "touch some grass", "touching grass"];
+const MOTHER: &[&str] = &["mom", "moms", "mum", "mums", "mother", "mothers", "mama", "mamas", "mutter"];
+
+fn laughs(text: &str) -> bool {
+    words(text).iter().any(|w| {
+        matches!(w.as_str(), "lol" | "lmao" | "lmfao" | "rofl")
+            || (w.starts_with('x') && w.len() >= 2 && w[1..].chars().all(|c| c == 'd'))
+            || (w.len() >= 4 && w.contains("haha") && w.chars().all(|c| c == 'h' || c == 'a'))
+    })
+}
+
+fn only_question_marks(text: &str) -> bool {
+    let t: Vec<char> = text.chars().filter(|c| !c.is_whitespace()).collect();
+    t.len() >= 3 && t.iter().all(|&c| c == '?')
 }
 
 /// Older versions sometimes glued a system message onto a chat line: never count those as
@@ -143,6 +196,9 @@ pub fn decided_at_end(g: &Game) -> Vec<&'static str> {
     if c.positive >= 5 && c.negative == 0 && c.toxic == 0 {
         out.push("wholesome-lobby");
     }
+    if g.messages.iter().rev().find(|m| !m.own && m.rating != Some(Rating::Ping)).is_some_and(|m| m.toxic) {
+        out.push("last-word");
+    }
     out
 }
 
@@ -162,6 +218,7 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
     let (mut total, mut wins, mut losses, mut clean_run) = (0u64, 0u32, 0u32, 0u32);
     let mut champions: HashMap<String, u32> = HashMap::new();
     let mut insults: BTreeSet<String> = BTreeSet::new();
+    let mut games_per_day: HashMap<chrono::NaiveDate, u32> = HashMap::new();
     let mut insult_games: HashMap<String, BTreeSet<String>> = HashMap::new();
     for g in games {
         if g.result.as_deref() == Some("cancelled") {
@@ -180,7 +237,7 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
             hit("good-sport", g, &mut out);
         }
         let decided = decided_at_end(g);
-        for id in ["nice", "wholesome-lobby"] {
+        for id in ["nice", "wholesome-lobby", "last-word"] {
             if decided.contains(&id) || g.earned.iter().any(|e| e == id) {
                 hit(id, g, &mut out);
             }
@@ -213,6 +270,57 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
         if count_word(&["ff", "ff15", "surrender", "ffs15"]) >= 3 {
             hit("ff-enthusiasts", g, &mut out);
         }
+        let count_phrase = |list: &[&str]| real.iter().filter(|m| has_phrase(&m.text, list)).count();
+        if win && count_phrase(SURRENDER) >= 3 {
+            hit("never-surrender", g, &mut out);
+        }
+        if count_phrase(DIFF) >= 3 {
+            hit("diff-checker", g, &mut out);
+        }
+        if count_phrase(SORRY) >= 3 {
+            hit("my-bad", g, &mut out);
+        }
+        if count_phrase(POLITE) >= 5 {
+            hit("polite-society", g, &mut out);
+        }
+        if real.iter().filter(|m| laughs(&m.text)).count() >= 5 {
+            hit("laugh-track", g, &mut out);
+        }
+        let mut per_sender: HashMap<&str, u32> = HashMap::new();
+        for m in real.iter().filter(|m| !m.sender.is_empty()) {
+            *per_sender.entry(m.sender.as_str()).or_default() += 1;
+        }
+        if per_sender.values().any(|&n| n >= 20) {
+            hit("monologue", g, &mut out);
+        }
+        if real.iter().any(|m| m.rating == Some(Rating::Positive) && !m.sender.is_empty() && toxic_senders.contains(m.sender.as_str())) {
+            hit("jekyll-hyde", g, &mut out);
+        }
+        if real.first().is_some_and(|m| m.toxic) {
+            hit("first-blood", g, &mut out);
+        }
+        let from_team = |team: &str| toxic.iter().filter(|m| m.team == team).count();
+        if from_team("ally") >= 3 {
+            hit("friendly-fire", g, &mut out);
+        }
+        if from_team("ally") > 0 && from_team("enemy") > 0 {
+            hit("equal-opportunity", g, &mut out);
+        }
+        if count_phrase(SKILL_ISSUE) > 0 {
+            hit("skill-issue", g, &mut out);
+        }
+        if count_phrase(UNINSTALL) > 0 {
+            hit("uninstall", g, &mut out);
+        }
+        if count_phrase(GRASS) > 0 {
+            hit("touch-grass", g, &mut out);
+        }
+        if toxic.iter().any(|m| has_phrase(&m.text, MOTHER)) {
+            hit("yo-mama", g, &mut out);
+        }
+        if real.iter().any(|m| only_question_marks(&m.text)) {
+            hit("riddler", g, &mut out);
+        }
         if real.len() >= 60 {
             hit("chatroom", g, &mut out);
         }
@@ -234,6 +342,9 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
             if finished(g) && (8..20).contains(&minutes) {
                 hit("speedrun", g, &mut out);
             }
+            if finished(g) && minutes == 42 {
+                hit("dont-panic", g, &mut out);
+            }
             if end.date_naive() != start.date_naive() {
                 hit("midnight", g, &mut out);
             }
@@ -246,6 +357,23 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
             }
             if start.day() == 13 && start.weekday() == chrono::Weekday::Fri {
                 hit("unlucky", g, &mut out);
+            }
+            if matches!((start.hour(), start.minute()), (11, 11) | (22, 22)) {
+                hit("make-a-wish", g, &mut out);
+            }
+            match (start.month(), start.day()) {
+                (10, 31) => hit("trick-or-treat", g, &mut out),
+                (3, 14) => hit("pi-day", g, &mut out),
+                (2, 29) => hit("leap-day", g, &mut out),
+                (2, 14) if real.iter().any(|m| m.rating == Some(Rating::Positive)) => hit("valentine", g, &mut out),
+                _ => {}
+            }
+            if finished(g) {
+                let today = games_per_day.entry(start.date_naive()).or_default();
+                *today += 1;
+                if *today >= 5 {
+                    hit("just-one-more", g, &mut out);
+                }
             }
             let festive = matches!((start.month(), start.day()), (12, 24..=26) | (12, 31) | (1, 1));
             if festive && !toxic.is_empty() {
@@ -319,6 +447,9 @@ pub fn unlocked(games: &[Game], extras: &BTreeSet<String>) -> Unlocked {
             }
         }
         if finished(g) {
+            if win && losses >= 3 {
+                hit("redemption-arc", g, &mut out);
+            }
             (wins, losses) = if win { (wins + 1, 0) } else { (0, losses + 1) };
             if wins >= 3 {
                 hit("hot-streak", g, &mut out);
@@ -377,8 +508,25 @@ pub fn trigger(id: &str, games: &[Game], unlocked: &Unlocked) -> Option<String> 
                 *n >= 3
             })
         }
+        "diff-checker" => real.iter().find(|m| has_phrase(&m.text, DIFF)),
+        "my-bad" => real.iter().find(|m| has_phrase(&m.text, SORRY)),
+        "polite-society" => real.iter().find(|m| has_phrase(&m.text, POLITE)),
+        "laugh-track" => real.iter().find(|m| laughs(&m.text)),
+        "never-surrender" => real.iter().find(|m| has_phrase(&m.text, SURRENDER)),
+        "skill-issue" => real.iter().find(|m| has_phrase(&m.text, SKILL_ISSUE)),
+        "uninstall" => real.iter().find(|m| has_phrase(&m.text, UNINSTALL)),
+        "touch-grass" => real.iter().find(|m| has_phrase(&m.text, GRASS)),
+        "yo-mama" => real.iter().find(|m| m.toxic && has_phrase(&m.text, MOTHER)),
+        "riddler" => real.iter().find(|m| only_question_marks(&m.text)),
+        "valentine" => real.iter().find(|m| m.rating == Some(Rating::Positive)),
+        "first-blood" => real.first(),
+        "last-word" => real.last(),
         // The most original insult of the game.
-        "poet" | "punching-bag" | "main-character" | "lobby-unanimous" | "tilt-proof" | "festive-flame" => real
+        "friendly-fire" => real
+            .iter()
+            .filter(|m| m.toxic && m.team == "ally" && m.text != crate::store::FILTERED_TEXT)
+            .max_by_key(|m| (m.originality.unwrap_or(0), m.time_ms)),
+        "equal-opportunity" | "poet" | "punching-bag" | "main-character" | "lobby-unanimous" | "tilt-proof" | "festive-flame" => real
             .iter()
             .filter(|m| m.toxic && m.text != crate::store::FILTERED_TEXT)
             .max_by_key(|m| (m.originality.unwrap_or(0), m.time_ms)),
@@ -420,6 +568,8 @@ pub const SETS: &[Set] = &[
         members: &["tower-of-babel", "poet", "collector", "champion-ocean", "one-trick"] },
     Set { id: "detective", name: "Secret Detective", desc: "Found the chat's little secrets", color: "#ffb347",
         members: &["nice", "uno-reverse", "caps-lock", "clown-fiesta", "fourth-wall", "broken-record"] },
+    Set { id: "smalltalk", name: "Small Talker", desc: "Manners, laughs and mood swings", color: "#ff8ad1",
+        members: &["my-bad", "polite-society", "laugh-track", "diff-checker", "monologue", "jekyll-hyde"] },
 ];
 
 pub fn completed_sets(unlocked: &Unlocked) -> Vec<&'static Set> {
@@ -655,6 +805,67 @@ mod tests {
         assert!(has(&g, "nice") && has(&g, "wholesome-lobby"));
         // A game that went on to 70 messages does not count.
         assert!(!has(&game("g2", noon(), 30, "win", msgs(70)), "nice"));
+    }
+
+    #[test]
+    fn chat_moment_badges() {
+        let team = |mut m: Message, t: &str| {
+            m.team = t.into();
+            m
+        };
+        let neutral = |s: &str, t: &str| msg(s, t, Rating::Neutral, false);
+        let mut msgs = vec![
+            team(msg("A (Zed)", "uninstall pls", Rating::Negative, true), "ally"),
+            team(msg("A (Zed)", "Skill-issue, touch some grass", Rating::Negative, true), "ally"),
+            team(msg("B (Lux)", "your mom plays better", Rating::Negative, true), "enemy"),
+            msg("A (Zed)", "nice one, ty", Rating::Positive, false),
+            neutral("B (Lux)", "? ??"),
+        ];
+        for t in ["mid gap", "top diff", "jg diff", "mb", "my bad", "sry", "ff", "ff15", "ff pls", "ty", "thank you", "xD", "xdd", "LOL", "hahaha", "lmao"] {
+            msgs.push(neutral("C (Ahri)", t));
+        }
+        msgs.extend((0..4).map(|i| neutral("C (Ahri)", &format!("word {i}"))));
+        msgs.push(team(msg("D (Vi)", "bye idiots", Rating::Negative, true), "ally"));
+        let games = [game("g1", noon(), 42, "win", msgs)];
+        let u = unlocked(&games, &BTreeSet::new());
+        for id in [
+            "diff-checker", "my-bad", "polite-society", "laugh-track", "monologue", "jekyll-hyde", "first-blood", "last-word", "friendly-fire",
+            "equal-opportunity", "skill-issue", "uninstall", "touch-grass", "yo-mama", "riddler", "never-surrender", "dont-panic",
+        ] {
+            assert!(u.contains_key(id), "{id}");
+        }
+        assert_eq!(trigger("riddler", &games, &u).as_deref(), Some("? ??"));
+        assert_eq!(trigger("last-word", &games, &u).as_deref(), Some("bye idiots"));
+        assert_eq!(trigger("yo-mama", &games, &u).as_deref(), Some("your mom plays better"));
+        // Near misses.
+        let near = vec![neutral("A (Zed)", "moment"), neutral("A (Zed)", "??"), neutral("A (Zed)", "x"), neutral("A (Zed)", "my mom calls"), neutral("A (Zed)", "ha")];
+        let u = unlocked(&[game("g1", noon(), 43, "loss", near)], &BTreeSet::new());
+        assert!(u.is_empty(), "{u:?}");
+    }
+
+    #[test]
+    fn calendar_and_streak_badges() {
+        let at = |mo, d, h, mi| chrono::Local.with_ymd_and_hms(2028, mo, d, h, mi, 0).unwrap().timestamp_millis();
+        let one = |start| {
+            let g = game("g1", start, 30, "win", vec![msg("A (Zed)", "nice", Rating::Positive, false)]);
+            unlocked(&[g], &BTreeSet::new()).into_keys().collect::<Vec<_>>()
+        };
+        assert_eq!(one(at(10, 31, 12, 0)), ["trick-or-treat"]);
+        assert_eq!(one(at(3, 14, 12, 0)), ["pi-day"]);
+        assert_eq!(one(at(2, 29, 12, 0)), ["leap-day"]);
+        assert_eq!(one(at(2, 14, 12, 0)), ["valentine"]);
+        assert_eq!(one(at(6, 7, 22, 22)), ["make-a-wish"]);
+        assert!(one(at(6, 7, 22, 23)).is_empty());
+        // Three losses, a win, one more game: all on one day.
+        let games: Vec<Game> = ["loss", "loss", "loss", "win", "loss"]
+            .iter()
+            .enumerate()
+            .map(|(i, r)| game(&format!("g{i}"), noon() + i as i64 * 3_600_000, 30, r, vec![]))
+            .collect();
+        let u = unlocked(&games, &BTreeSet::new());
+        assert_eq!(u.get("redemption-arc"), Some(&Some("g3".to_string())));
+        assert_eq!(u.get("just-one-more"), Some(&Some("g4".to_string())));
+        assert!(!unlocked(&games[..3], &BTreeSet::new()).contains_key("redemption-arc"));
     }
 
     #[test]

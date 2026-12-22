@@ -53,9 +53,9 @@ Each tier is a badge (bronze, silver, gold, platinum, diamond). The overlay anno
 
 ### Fun and secret badges
 
-One-off badges for odd moments: a game with 5 toxic messages (*Punching Bag*), a win despite 3 toxic messages (*Tilt-Proof*), someone blaming the jungle (*It's Always the Jungler*), 3 losses in a row (*Loser's Queue*), 3 clean games in a row (*Zen Master*) and 19 more. Each has a rarity: common, rare, epic or legendary.
+One-off badges for odd moments: a game with 5 toxic messages (*Punching Bag*), a win despite 3 toxic messages (*Tilt-Proof*), someone blaming the jungle (*It's Always the Jungler*), 3 losses in a row (*Loser's Queue*), 3 clean games in a row (*Zen Master*) and 32 more. Each has a rarity: common, rare, epic or legendary.
 
-16 more are secret: the statistics page shows them as "???" with a riddle until you find one. Some happen in games, a few outside of them. No spoilers here.
+28 more are secret: the statistics page shows them as "???" with a riddle until you find one. Some happen in games, a few outside of them. No spoilers here.
 
 ## Level
 

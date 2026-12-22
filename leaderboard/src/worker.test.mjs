@@ -78,5 +78,5 @@ test("secret finds", () => {
   assert.deepEqual(rankFinds(rows, "a"), { nice: { rank: 2, total: 3 }, konami: { rank: 1, total: 1 } });
   assert.deepEqual(rankFinds(rows, "b"), { nice: { rank: 3, total: 3 } });
   assert.deepEqual(rankFinds(rows, "x"), {});
-  assert.equal(new Set(SECRET_BADGES).size, 16);
+  assert.equal(new Set(SECRET_BADGES).size, 28);
 });

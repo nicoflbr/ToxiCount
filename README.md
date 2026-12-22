@@ -28,7 +28,7 @@ ToxiCount reads the chat, rates every message and counts the positive, negative 
 - **Every message, rated in context.** Each message is rated with its sender, the chat channel, the teams and the messages before it, so sarcasm, banter and a teammate calling your position in all chat (sabotage) are told apart.
 - **Statistics across all games.** Trend per game, wins vs losses, your top 10 insults (most frequent and most original) and every game with all its messages. Wrong rating? Fix it with one click.
 - **Most original insults.** Every insult gets a creativity score from 1 ("noob") to 10 (genuinely witty), so the best ones rise to the top.
-- **Levels, badges and secrets.** Level up your collection, earn milestones from bronze to diamond, 24 fun badges like *Punching Bag* or *It's Always the Jungler*, and hunt 16 secret ones.
+- **Levels, badges and secrets.** Level up your collection, earn milestones from bronze to diamond, 37 fun badges like *Punching Bag* or *It's Always the Jungler*, and hunt 28 secret ones.
 - **Story cards.** Shareable images in phone story format after every game and for every badge, also sent to your phone by QR code.
 - **World leaderboard (opt-in).** Compare counts with other players under a display name. No chat text, no Riot ID, no names of other players.
 - **Your choice of rating.** A free local model that keeps everything on your PC, or Claude for the best accuracy. Either can stand in for the other.
