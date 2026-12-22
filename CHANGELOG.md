@@ -4,6 +4,13 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-22
+
+### Added
+- **12 new fun badges** such as *Diff Checker*, *Jekyll and Hyde*, *First Blood*, *The Last Word* and *Redemption Arc*.
+- **12 new secret badges**, each with its own riddle.
+- New set *Small Talker* with a title and a pink frame for the story cards.
+
 ## [1.5.2] - 2026-12-19
 
 ### Added
@@ -162,7 +169,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.4.3...v1.5.0
