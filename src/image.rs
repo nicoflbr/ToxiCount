@@ -103,6 +103,28 @@ fn render_sized(port: u16, query: &str, target: &Path, size: (u32, u32), transpa
     }
 }
 
+/// How long to wait for the picture after Edge exited without an error.
+const WRITE_WAIT: Duration = Duration::from_secs(10);
+
+/// Whether the file is a completely written PNG (it ends with the IEND chunk).
+fn complete_png(path: &Path) -> bool {
+    std::fs::read(path).is_ok_and(|b| b.starts_with(b"\x89PNG\r\n\x1a\n") && b.ends_with(b"IEND\xaeB`\x82"))
+}
+
+/// Waits until the PNG is completely written, at most `max`.
+fn wait_for_png(path: &Path, max: Duration) -> bool {
+    let start = Instant::now();
+    loop {
+        if complete_png(path) {
+            return true;
+        }
+        if start.elapsed() >= max {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path, size: (u32, u32), transparent: bool) -> Result<(), String> {
     let _ = std::fs::remove_file(target);
     let mut cmd = Command::new(edge);
@@ -141,7 +163,9 @@ fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path
         }
         std::thread::sleep(Duration::from_millis(200));
     };
-    if target.is_file() {
+    // Edge sometimes hands over to a background process and exits before the picture is written.
+    let wait = if status.success() { WRITE_WAIT } else { Duration::ZERO };
+    if wait_for_png(target, wait) {
         return Ok(());
     }
     // Last lines from Edge, without the harmless noise about pipes and GPU.
@@ -158,4 +182,29 @@ fn render_with(edge: &str, profile: &Path, port: u16, query: &str, target: &Path
 /// Opens the image folder in Explorer.
 pub fn open_dir() {
     let _ = Command::new("explorer").arg(dir()).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn waits_for_a_late_picture() {
+        let file = std::env::temp_dir().join(format!("toxicount-test-late-{}.png", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        assert!(!wait_for_png(&file, Duration::ZERO));
+        let mut png = Vec::new();
+        png::Encoder::new(&mut png, 1, 1).write_header().unwrap().write_image_data(&[0]).unwrap();
+        // Half written does not count.
+        std::fs::write(&file, &png[..png.len() - 4]).unwrap();
+        assert!(!wait_for_png(&file, Duration::ZERO));
+        let late = file.clone();
+        let writer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::write(late, png).unwrap();
+        });
+        assert!(wait_for_png(&file, Duration::from_secs(10)));
+        writer.join().unwrap();
+        let _ = std::fs::remove_file(&file);
+    }
 }
