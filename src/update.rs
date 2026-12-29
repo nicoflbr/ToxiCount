@@ -287,11 +287,11 @@ fn run(file: &Path, args: &[String]) -> std::io::Result<()> {
 /// Problems only go to the log: no connection is no reason for a message.
 pub fn auto_loop(shared: Shared) {
     let u = updater();
-    // Left over from the last update.
-    u.remove_setups(|v| v <= u.current);
     let mut next = Instant::now() + FIRST;
     loop {
         std::thread::sleep(Duration::from_secs(10));
+        // Left over from the last update. Not only once: right after an update that setup still runs.
+        u.remove_setups(|v| v <= u.current);
         if Instant::now() < next || !config::read().auto_update || recording(&shared) || match_running() {
             continue;
         }
