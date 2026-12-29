@@ -4,6 +4,8 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-29
+
 ### Added
 - **Automatic updates, if you want them** (off by default): switch them on in the setup or under *Updates* on the statistics page. ToxiCount then looks for new versions on GitHub, loads them between games and installs them after you quit. Every download is checked against the SHA-256 published on GitHub, and nothing happens during a game.
 - **Check for updates** and **Update now** on the statistics page, and a small notice in the overlay outside of games when a newer version was found. The portable version shows the notice with a link to the download.
@@ -179,7 +181,8 @@ First stable release.
 ## [0.1.0-beta.1] - 2026-12-12
 First public beta: overlay, statistics page, badges, story cards, autostart with League.
 
-[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.1...HEAD
+[Unreleased]: https://github.com/nicoflbr/ToxiCount/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/nicoflbr/ToxiCount/compare/v1.6.0...v1.6.1
 [1.6.0]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/nicoflbr/ToxiCount/compare/v1.5.1...v1.5.2
