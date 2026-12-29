@@ -1,5 +1,6 @@
 /target
 *.bmp
+!assets/*.bmp
 /target-release
 node_modules/
 .wrangler/
