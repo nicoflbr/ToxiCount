@@ -28,6 +28,9 @@ enum Page {
     Done,
 }
 
+/// Window title. An update looks for it, to not close the setup while it works.
+pub const TITLE: &str = "ToxiCount setup";
+
 struct Setup {
     page: Page,
     /// Filled by a background thread (Ollama and Claude checks take a moment).
@@ -37,6 +40,7 @@ struct Setup {
     join: bool,
     name: String,
     autostart: bool,
+    auto_update: bool,
     message: String,
     summary: Vec<String>,
     cfg: Config,
@@ -72,6 +76,7 @@ pub fn run(cfg: &Config, prepare: &str) -> eframe::Result<()> {
         join: lb.enabled,
         name: lb.name,
         autostart: installed || autostart_registered(),
+        auto_update: cfg.auto_update,
         message: String::new(),
         summary: Vec::new(),
         cfg: cfg.clone(),
@@ -81,10 +86,10 @@ pub fn run(cfg: &Config, prepare: &str) -> eframe::Result<()> {
         api_key: String::new(),
     };
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_icon(crate::window_icon()).with_title("ToxiCount setup").with_inner_size([600.0, 600.0]).with_resizable(false),
+        viewport: egui::ViewportBuilder::default().with_icon(crate::window_icon()).with_title(TITLE).with_inner_size([600.0, 600.0]).with_resizable(false),
         ..Default::default()
     };
-    eframe::run_native("ToxiCount setup", options, Box::new(move |_cc| Ok(Box::new(app))))
+    eframe::run_native(TITLE, options, Box::new(move |_cc| Ok(Box::new(app))))
 }
 
 /// Checks Claude Code and Ollama in the background (takes a moment).
@@ -324,6 +329,17 @@ impl Setup {
         }
         ui.add_space(10.0);
         ui.checkbox(&mut self.autostart, "Start ToxiCount automatically with League");
+        ui.add_space(18.0);
+        ui.heading("Stay up to date?");
+        ui.add_space(6.0);
+        ui.label(if crate::installed_by_installer() {
+            "ToxiCount can look for new versions on GitHub and install them after you quit it, never during a game. Settings and statistics stay."
+        } else {
+            "ToxiCount can look for new versions on GitHub and tell you about them, never during a game. You download the new version yourself."
+        });
+        ui.label(egui::RichText::new("GitHub sees your IP address like with any download; nothing about you or your games is sent.").color(GREY).small());
+        ui.add_space(10.0);
+        ui.checkbox(&mut self.auto_update, if crate::installed_by_installer() { "Update ToxiCount automatically" } else { "Look for new versions automatically" });
     }
 
     /// Saves everything. Returns an error to show instead of going on.
@@ -353,6 +369,9 @@ impl Setup {
             crate::remove_autostart();
             self.summary.push("Autostart: off (start toxicount.exe yourself)".into());
         }
+        let auto_update = self.auto_update;
+        config::update(|c| c.auto_update = auto_update);
+        self.summary.push(format!("Automatic updates: {}", if auto_update { "on" } else { "off" }));
         config::log(&format!("Setup finished: {}", self.summary.join("; ")));
         Ok(())
     }

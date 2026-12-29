@@ -198,6 +198,45 @@ fn handle(request: tiny_http::Request, shared: &Shared, port: u16) {
         return;
     }
 
+    // Updates: state, and with the custom header (see reset) POST {"action"}: "check", "install"
+    // or "auto" with {"on"}. After "install" the program quits, the setup starts it again.
+    if path == "/api/update" {
+        let own = request.headers().iter().any(|h| h.field.equiv("X-ToxiCount") && h.value.as_str() == "update");
+        let mut request = request;
+        let (mut quit, mut error) = (false, None);
+        if *request.method() != tiny_http::Method::Get {
+            if *request.method() != tiny_http::Method::Post || !own {
+                let _ = request.respond(tiny_http::Response::from_string("forbidden").with_status_code(403));
+                return;
+            }
+            let mut text = String::new();
+            let _ = std::io::Read::take(request.as_reader(), 256).read_to_string(&mut text);
+            let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+            match v["action"].as_str().unwrap_or("") {
+                "check" => error = crate::update::check_now(shared).err(),
+                "install" => match crate::update::install_now(shared) {
+                    Ok(()) => quit = true,
+                    Err(e) => error = Some(e),
+                },
+                "auto" => {
+                    let on = v["on"].as_bool().unwrap_or(false);
+                    crate::config::update(|c| c.auto_update = on);
+                }
+                _ => error = Some("bad request".into()),
+            }
+        }
+        let u = crate::update::updater();
+        let body = serde_json::json!({ "version": crate::update::VERSION, "newer": u.newer(), "installed": u.installed, "can_install": u.can_install(),
+            "loaded": u.loaded(), "auto": crate::config::read().auto_update, "page": crate::update::PAGE, "quitting": quit, "error": error });
+        let _ = request.respond(tiny_http::Response::from_string(body.to_string()).with_header(header("Content-Type", "application/json; charset=utf-8")).with_header(header("Cache-Control", "no-store")));
+        if quit {
+            // The answer has to reach the page first; the setup waits for this program to end.
+            std::thread::sleep(std::time::Duration::from_millis(300));
+            std::process::exit(0);
+        }
+        return;
+    }
+
     // World leaderboard: status and boards; join and leave with the custom header (see reset).
     if path == "/api/world" {
         let st = crate::leaderboard::settings();

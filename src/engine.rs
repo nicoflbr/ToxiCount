@@ -368,6 +368,7 @@ pub fn client_loop(cfg: Config, shared: Shared) {
             }
             if auto && s.current.is_none() && since.elapsed() > Duration::from_secs(180) {
                 log("Game client closed, quitting (autostart)");
+                crate::update::on_quit();
                 std::process::exit(0);
             }
             s.client_connected = false;

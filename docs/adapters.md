@@ -11,6 +11,7 @@ Everything that differs between games lives in `src/adapters/`; OCR capture and 
 | `poll` | Every 1.5 s: phase (`Idle`, `PreGame`, `InGame`, `PostGame`), overlay label, chat messages from an API, result after the game, own player name |
 | `chat_region` | Default chat box on screen |
 | `parse_chat` | Turns the OCR lines of one capture into `Sender: text` messages, dropping kill feed and UI text |
+| `match_running` | Optional: whether a match runs, without the API (for example by its process). Updates wait for it |
 | `is_ping`, `rating_hints` | Optional: automated messages that need no rating, extra rules for the rating prompt |
 
 Steps:

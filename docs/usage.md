@@ -11,7 +11,7 @@ A small window, top right by default. Drag it anywhere outside of games; in game
 - the status dot (green: connected to the League client, grey: client not running) and the phase (*Client open*, *In queue*, *In game*, *Post game* ...),
 - positive, negative and toxic messages of the running game and the latest insult, or after a game the counts of the last game with win or loss,
 - new badges, and the rating state (*Rating ready*, messages still pending, or a warning when rating is paused),
-- outside of games the buttons **Statistics**, **Images** and **Quit**.
+- outside of games the buttons **Statistics**, **Images** and **Quit**, and a notice when there is a [new version](#updates).
 
 ## Statistics page
 
@@ -34,6 +34,16 @@ A small window, top right by default. Drag it anywhere outside of games; in game
 ## Autostart with League
 
 Switch it on in the setup, or run `toxicount.exe --install-autostart` once. This adds a small watcher to Windows autostart (the zip version first copies the program to `Documents\ToxiCount\app`). The watcher starts ToxiCount as soon as the League client runs; ToxiCount quits again 3 minutes after the client is closed. Turn it off in the setup or with `--remove-autostart`; uninstalling removes it too. With the zip version, run `--install-autostart` again after an update to refresh the copy (quit the watcher first).
+
+## Updates
+
+Automatic updates are off until you switch them on, in the setup or under **Updates** on the statistics page. Then ToxiCount looks for a new version on GitHub shortly after it starts and every 6 hours, loads it between games and installs it after you quit (**Quit**, or by itself after League was closed). During a game, from champ select to the post-game lobby, it does nothing. Without internet it tries again later, without a message.
+
+- **Check for updates** looks right now, also with automatic updates off.
+- **Update now** loads the new version, closes ToxiCount, installs it and starts it again.
+- When there is a newer version, the overlay shows **New version ...** outside of games; click it to get to the updates.
+- Only strictly newer versions are offered. The setup only runs if its SHA-256 matches the one GitHub publishes for the release. If a version cannot be installed twice, ToxiCount stops trying by itself; **Update now** still works.
+- The portable zip version only shows the notice and a link: download the new zip, quit ToxiCount and replace the files.
 
 ## Images
 

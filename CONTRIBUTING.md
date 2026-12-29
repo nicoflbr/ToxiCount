@@ -32,6 +32,7 @@ The leaderboard worker has its own tests: `node --test leaderboard/src/worker.te
 | `src/rater.rs`, `src/claude.rs` | Rating prompt and the Ollama and Claude backends |
 | `src/engine.rs` | Game loop: phases, messages, counting |
 | `src/setup.rs`, `src/install.rs` | Setup window and installation of Claude Code, Ollama and the model |
+| `src/update.rs` | New versions from the GitHub releases: check, download, starting the installer |
 | `web/` | Statistics page |
 | `installer/` | Inno Setup script and build script |
 | `leaderboard/` | Cloudflare Worker of the world leaderboard |

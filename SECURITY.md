@@ -13,4 +13,4 @@ Especially interesting:
 - the statistics page (`127.0.0.1:8770`) or the phone gallery (port 8772) being reachable or abusable from outside,
 - chat messages from other players influencing the rating beyond their own rating (prompt injection),
 - the world leaderboard server accepting forged or other players' data,
-- the installer or setup running anything that was not downloaded from the official source.
+- the installer, setup or automatic update running anything that was not downloaded from the official source.

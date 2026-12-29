@@ -54,6 +54,10 @@ impl GameAdapter for League {
         lcu::client_running(&cfg.league_folder)
     }
 
+    fn match_running(&self) -> bool {
+        super::process_running("League of Legends.exe")
+    }
+
     fn poll(&mut self, cfg: &Config, want_result: bool) -> Option<Status> {
         if self.lcu.is_none() {
             let folder = lcu::league_folder(&cfg.league_folder)?;

@@ -1,5 +1,5 @@
 //! Minimal HTTP/1.1 client for the few requests ToxiCount makes (local Ollama server,
-//! leaderboard). HTTPS uses the Windows certificate store through native-tls.
+//! leaderboard, updates). HTTPS uses the Windows certificate store through native-tls.
 
 use std::io::{Read, Write};
 use std::net::{TcpStream, ToSocketAddrs};
@@ -7,6 +7,8 @@ use std::time::Duration;
 
 pub struct Response {
     pub status: u16,
+    /// Target of a redirect. Redirects are not followed here.
+    pub location: Option<String>,
     pub body: Vec<u8>,
 }
 
@@ -18,7 +20,7 @@ impl Response {
 }
 
 /// Splits "http(s)://host[:port]/path" into (https, host, port, path).
-fn split_url(url: &str) -> Result<(bool, String, u16, String), String> {
+pub fn split_url(url: &str) -> Result<(bool, String, u16, String), String> {
     let (https, rest) = if let Some(r) = url.strip_prefix("https://") {
         (true, r)
     } else if let Some(r) = url.strip_prefix("http://") {
@@ -42,6 +44,19 @@ fn split_url(url: &str) -> Result<(bool, String, u16, String), String> {
 
 /// Sends one request and reads the whole response. `body` is sent as JSON when given.
 pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>, timeout: Duration) -> Result<Response, String> {
+    request_while(method, url, headers, body, timeout, usize::MAX, &|| true)
+}
+
+/// Like [`request`], but gives up on answers above `limit` bytes and as soon as `go_on` says no.
+pub fn request_while(
+    method: &str,
+    url: &str,
+    headers: &[(&str, &str)],
+    body: Option<&str>,
+    timeout: Duration,
+    limit: usize,
+    go_on: &dyn Fn() -> bool,
+) -> Result<Response, String> {
     let (https, host, port, path) = split_url(url)?;
     let addr = (host.as_str(), port)
         .to_socket_addrs()
@@ -68,25 +83,48 @@ pub fn request(method: &str, url: &str, headers: &[(&str, &str)], body: Option<&
         if let Some(b) = body {
             s.write_all(b.as_bytes()).map_err(io)?;
         }
-        let _ = s.read_to_end(&mut raw);
+        // Some servers close without the TLS goodbye: what arrived until then counts.
+        read_all(&mut s, &mut raw, limit, go_on)?.ok();
     } else {
         let mut s = tcp;
         s.write_all(req.as_bytes()).map_err(io)?;
         if let Some(b) = body {
             s.write_all(b.as_bytes()).map_err(io)?;
         }
-        s.read_to_end(&mut raw).map_err(io)?;
+        read_all(&mut s, &mut raw, limit, go_on)?.map_err(io)?;
     }
     parse(&raw)
 }
 
+/// Reads to the end. The outer error means given up (too large or stopped), the inner one is
+/// the connection's.
+fn read_all(s: &mut impl Read, raw: &mut Vec<u8>, limit: usize, go_on: &dyn Fn() -> bool) -> Result<std::io::Result<()>, String> {
+    let mut buf = vec![0; 64 * 1024];
+    loop {
+        if !go_on() {
+            return Err("stopped".into());
+        }
+        match s.read(&mut buf) {
+            Ok(0) => return Ok(Ok(())),
+            Ok(n) => raw.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) => return Ok(Err(e)),
+        }
+        if raw.len() > limit {
+            return Err("the answer is larger than expected".into());
+        }
+    }
+}
+
 fn parse(raw: &[u8]) -> Result<Response, String> {
     let end = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or("no HTTP header in the answer")?;
-    let head = String::from_utf8_lossy(&raw[..end]).to_lowercase();
+    let head = String::from_utf8_lossy(&raw[..end]);
+    let location = head.lines().filter_map(|l| l.split_once(':')).find(|(k, _)| k.trim().eq_ignore_ascii_case("location")).map(|(_, v)| v.trim().to_string());
+    let head = head.to_lowercase();
     let status: u16 = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
     let body = &raw[end + 4..];
     let body = if head.contains("transfer-encoding: chunked") { dechunk(body) } else { body.to_vec() };
-    Ok(Response { status, body })
+    Ok(Response { status, location, body })
 }
 
 /// Joins the chunks of a `Transfer-Encoding: chunked` body.
@@ -125,5 +163,15 @@ mod tests {
     fn responses() {
         let r = parse(b"HTTP/1.1 201 Created\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2\r\nde\r\n0\r\n\r\n").unwrap();
         assert_eq!((r.status, r.text().as_str()), (201, "abcde"));
+        let r = parse(b"HTTP/1.1 302 Found\r\nLocation: https://x.y/A?sig=Ab%3D\r\n\r\n").unwrap();
+        assert_eq!((r.status, r.location.as_deref()), (302, Some("https://x.y/A?sig=Ab%3D")));
+    }
+
+    #[test]
+    fn large_and_stopped_answers_are_given_up() {
+        let read = |limit, go_on: &dyn Fn() -> bool| read_all(&mut &[7u8; 1000][..], &mut Vec::new(), limit, go_on);
+        assert!(read(1000, &|| true).unwrap().is_ok());
+        assert!(read(999, &|| true).is_err());
+        assert!(read(1000, &|| false).is_err());
     }
 }

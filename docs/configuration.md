@@ -28,6 +28,7 @@ Without an entry the adapter's default is used.
 | `leaderboard_url` | Address of the leaderboard server; `off` turns the leaderboard off completely |
 | `phone_enabled`, `phone_port` | Image gallery for your phone in the local network (default port 8772) |
 | `port` | Port of the statistics page (default 8770) |
+| `auto_update` | `true` looks for new versions on GitHub and installs them after you quit (default `false`), see [usage.md](usage.md#updates) |
 
 ## Check commands
 
@@ -35,7 +36,7 @@ Each command writes its result to `check.txt` in the data folder.
 
 | Command | Checks |
 |---|---|
-| `toxicount.exe --setup` | Opens the setup again (rating, world leaderboard, autostart) |
+| `toxicount.exe --setup` | Opens the setup again (rating, world leaderboard, autostart, updates) |
 | `toxicount.exe --client-test` | Connection to the League client |
 | `toxicount.exe --rating-test` | Rating through the configured backend (Claude or Ollama) |
 | `toxicount.exe --ocr-test` | Text recognition in the configured chat region; saves `ocr_last.bmp` |
@@ -44,6 +45,7 @@ Each command writes its result to `check.txt` in the data folder.
 | `toxicount.exe --ocr-replay [log] [game.json]` | Replays `ocr_history.txt` through the same steps as a live game and shows which messages would be counted. Set `TOXICOUNT_OWN_NAME` to your Riot name to filter your own messages |
 | `toxicount.exe --prompt-dump <eval.json> <prompts.json>` | Writes the exact rating prompts for a set of test cases, to compare rating models |
 | `toxicount.exe --level` | Your level, where the XP come from, and all unlocked fun and secret badges |
+| `toxicount.exe --update-check` | Asks GitHub whether there is a newer version; loads and installs nothing |
 | `toxicount.exe --leaderboard-leave` | Leaves the world leaderboard and deletes your data there (used by the uninstaller) |
 | `toxicount.exe --install-autostart` / `--remove-autostart` | Turns the autostart with League on or off |
 

@@ -4,6 +4,11 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Added
+- **Automatic updates, if you want them** (off by default): switch them on in the setup or under *Updates* on the statistics page. ToxiCount then looks for new versions on GitHub, loads them between games and installs them after you quit. Every download is checked against the SHA-256 published on GitHub, and nothing happens during a game.
+- **Check for updates** and **Update now** on the statistics page, and a small notice in the overlay outside of games when a newer version was found. The portable version shows the notice with a link to the download.
+- `toxicount.exe --update-check` writes to `check.txt` whether there is a newer version.
+
 ## [1.6.1] - 2026-12-22
 
 ### Fixed

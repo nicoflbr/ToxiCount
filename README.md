@@ -45,9 +45,9 @@ ToxiCount reads the chat, rates every message and counts the positive, negative 
 
 **Requirements:** Windows 10 or 11 (64 bit), Microsoft Edge (for the images), and either a graphics card with about 6 GB of video memory for the local model, or Claude.
 
-**Update:** run the setup of the new version; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*. It offers to remove what the setup installed (Claude Code, Ollama, the model) and asks whether to keep your statistics.
+**Update:** switch on automatic updates in the setup or on the statistics page (off by default), click **Check for updates** there, or run the setup of the new version yourself; settings and statistics stay. **Uninstall:** Windows Settings, *Apps*, *ToxiCount*. It offers to remove what the setup installed (Claude Code, Ollama, the model) and asks whether to keep your statistics.
 
-Every release also has a portable zip without installer.
+Every release also has a portable zip without installer. It can tell you about new versions, but you replace the files yourself.
 
 ## How it works
 
@@ -146,13 +146,15 @@ Everything stays on your PC, with two exceptions you choose yourself:
 - **Claude rating:** each message, its sender's champion and the earlier messages of the game go to Anthropic under your own key or account, with player names replaced by placeholders. With the local model nothing leaves your PC.
 - **World leaderboard (opt-in):** counts per game under your display name. Sharing your most original insults is a second, separate opt-in: text only, never who wrote it.
 
+ToxiCount asks GitHub for new versions only if you switch on automatic updates or click **Check for updates**; nothing about you or your games is sent.
+
 Full details, the server, and how to delete your data: [PRIVACY.md](PRIVACY.md).
 
 ## Documentation
 
 | | |
 |---|---|
-| [Using ToxiCount](docs/usage.md) | Overlay, statistics page, autostart, images, badges, phone, world leaderboard |
+| [Using ToxiCount](docs/usage.md) | Overlay, statistics page, autostart, updates, images, badges, phone, world leaderboard |
 | [Rating](docs/rating.md) | Local model, Claude, fallback, originality |
 | [Configuration and troubleshooting](docs/configuration.md) | `config.json`, chat region, check commands |
 | [Writing a game adapter](docs/adapters.md) | Adding support for another game |

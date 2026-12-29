@@ -89,6 +89,11 @@ pub trait GameAdapter: Send {
     fn name(&self) -> &'static str;
     /// Cheap check whether the game or its client is running (for autostart and auto selection).
     fn is_running(&self, cfg: &Config) -> bool;
+    /// Whether a match runs right now, without the game's API. Updates wait for it, also when
+    /// ToxiCount has no connection to the client.
+    fn match_running(&self) -> bool {
+        false
+    }
     /// Current state. `None` if the game is not running (any more). Called about every 1.5 s.
     fn poll(&mut self, cfg: &Config, want_result: bool) -> Option<Status>;
     /// Default chat region on screen (fractions of the screen size). The user can override
@@ -140,7 +145,6 @@ pub fn chat_region(cfg: &Config, adapter: &dyn GameAdapter) -> Region {
 }
 
 /// Whether a process with this exe name runs (case-insensitive), for adapters without an API.
-#[allow(dead_code)]
 pub fn process_running(exe: &str) -> bool {
     let mut cmd = std::process::Command::new("tasklist");
     cmd.args(["/FI", &format!("IMAGENAME eq {exe}"), "/NH", "/FO", "CSV"]);

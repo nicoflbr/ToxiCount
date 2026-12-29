@@ -158,7 +158,7 @@
 </style>
 </head>
 <body>
-<header><img class="icon" src="/logo.png" alt=""><h1><img src="/wordmark.png" alt="ToxiCount"></h1><span id="status"></span><button id="reveal-hint" style="display:none"></button></header>
+<header><img class="icon" src="/logo.png" alt=""><h1><img src="/wordmark.png" alt="ToxiCount"></h1><span id="status"></span><a class="button" id="update-hint" href="#updates" style="display:none"></a><button id="reveal-hint" style="display:none"></button></header>
 <main>
   <section>
     <h2>Your level</h2>
@@ -208,6 +208,11 @@
   <section>
     <h2>Rating</h2>
     <div class="card" id="rating"><div class="empty">Loading...</div></div>
+  </section>
+
+  <section id="updates">
+    <h2>Updates</h2>
+    <div class="card" id="update"><div class="empty">Loading...</div></div>
   </section>
 
   <section>
@@ -619,6 +624,70 @@ async function saveRating(choice) {
   document.getElementById("rating-msg").textContent = "Saved, active in a few seconds";
 }
 
+// Updates: automatic (off until switched on) or by hand; the portable version only gets a link.
+let update = null, updateBusy = "", updateMsg = "", updateFailed = false;
+async function loadUpdate() {
+  if (updateBusy) return;
+  try { showUpdate(await (await fetch("/api/update")).json()); } catch (e) {}
+}
+function showUpdate(u) {
+  // The program was replaced: this page belongs to the old version.
+  if (update && update.version !== u.version) { location.reload(); return; }
+  const first = !update;
+  update = u;
+  drawUpdate();
+  // Opened from the overlay: the sections above have grown by now.
+  if (first && location.hash === "#updates") setTimeout(() => document.getElementById("updates").scrollIntoView(), 600);
+}
+function drawUpdate() {
+  const u = update, hint = document.getElementById("update-hint");
+  hint.style.display = u.newer ? "" : "none";
+  hint.textContent = u.newer ? "New version " + u.newer : "";
+  const link = `<a class="button" href="${esc(u.page)}" target="_blank">${u.can_install ? "What is new" : "Open the download page"}</a>`;
+  const state = u.newer
+    ? `<b>Version ${esc(u.newer)} is available</b> (you have ${esc(u.version)}).${u.can_install ? ' <a class="button" href="#" id="update-install">Update now</a>' : ""} ${link}`
+    : `You have version ${esc(u.version)}.`;
+  const hintText = !u.newer ? "" : u.can_install
+    ? `<p class="muted" style="margin:8px 0 0">${u.loaded && u.auto ? "It is installed by itself after you quit ToxiCount. " : ""}"Update now" closes ToxiCount for a moment and starts it again. Settings and statistics stay.</p>`
+    : `<p class="muted" style="margin:8px 0 0">${u.installed ? "Download the setup from the page and run it." : "This is the portable version: download the new zip, quit ToxiCount and replace the files."} Settings and statistics stay.</p>`;
+  document.getElementById("update").innerHTML = `<div>${state} <a class="button ${updateBusy ? "busy" : ""}" href="#" id="update-check">Check for updates</a>
+    <span class="${updateBusy ? "muted" : updateFailed ? "neg" : "pos"}">${esc(updateBusy || updateMsg)}</span></div>${hintText}
+    <p style="margin:10px 0 0"><label><input type="checkbox" id="update-auto" ${u.auto ? "checked" : ""}> ${u.installed ? "Update automatically: look for new versions and install them after you quit ToxiCount" : "Look for new versions automatically"}</label></p>
+    <p class="muted" style="font-size:12px;margin:4px 0 0">Never during a game. ToxiCount asks GitHub only if this is on or you click the button. GitHub sees your IP address, nothing else about you. <a href="https://github.com/nicoflbr/ToxiCount/blob/master/PRIVACY.md" target="_blank">Privacy</a></p>`;
+  document.querySelectorAll("#update-install").forEach(b => b.classList.toggle("busy", !!updateBusy));
+}
+async function updateAction(action, on) {
+  if (updateBusy) return;
+  updateBusy = { check: "Checking...", install: "Downloading the new version..." }[action] || "Saving...";
+  updateMsg = "";
+  drawUpdate();
+  let u = null;
+  try {
+    const r = await fetch("/api/update", { method: "POST", headers: { "X-ToxiCount": "update" }, body: JSON.stringify({ action, on }) });
+    if (r.ok) u = await r.json();
+  } catch (e) {}
+  updateBusy = "";
+  updateFailed = !u || !!u.error;
+  if (!u) updateMsg = "ToxiCount did not answer. Is it still running?";
+  else if (u.error) updateMsg = u.error;
+  else if (u.quitting) {
+    updateBusy = "Installing. ToxiCount starts again by itself in a moment...";
+    // Until the new version answers; after 90 seconds the page is usable again.
+    const wait = setInterval(async () => {
+      try { if ((await (await fetch("/api/update")).json()).version !== update.version) location.reload(); } catch (e) {}
+    }, 2000);
+    setTimeout(() => { clearInterval(wait); updateBusy = ""; updateFailed = true; updateMsg = "The update did not finish. Start ToxiCount from the Start menu and try again."; drawUpdate(); }, 90000);
+  } else if (action === "check" && !u.newer) updateMsg = "This is the latest version.";
+  showUpdate(u || update);
+}
+document.addEventListener("click", e => {
+  if (e.target.id === "update-check") { e.preventDefault(); updateAction("check"); }
+  if (e.target.id === "update-install") { e.preventDefault(); updateAction("install"); }
+});
+document.addEventListener("change", e => {
+  if (e.target.id === "update-auto") updateAction("auto", e.target.checked);
+});
+
 // World leaderboard: opt-in, numbers per game; insult texts only with a second consent (see README).
 let world = null;
 async function loadWorld() {
@@ -900,6 +969,8 @@ setInterval(load, 5000);
 loadWorld();
 setInterval(loadWorld, 60000);
 loadRating();
+loadUpdate();
+setInterval(loadUpdate, 30000);
 </script>
 </body>
 </html>

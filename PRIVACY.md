@@ -1,6 +1,6 @@
 # Privacy
 
-ToxiCount is a free hobby project. This page explains which data it reads, where it goes and how to delete it. Short version: everything stays on your PC, except the messages sent to Claude for rating (only if you choose Claude) and what you share on the world leaderboard (only if you join).
+ToxiCount is a free hobby project. This page explains which data it reads, where it goes and how to delete it. Short version: everything stays on your PC, except the messages sent to Claude for rating (only if you choose Claude) and what you share on the world leaderboard (only if you join). Looking for updates sends nothing about you and is off by default.
 
 ## On your PC
 - **What is read:** the in-game chat through Windows text recognition (OCR) of the chat area on your screen, and champion select and post-game chat, your own name and the teams (champions only) through League's local client interfaces. No access to game memory. Private chats with friends are not read.
@@ -16,6 +16,11 @@ ToxiCount is a free hobby project. This page explains which data it reads, where
 
 ## Setup downloads
 When you let the setup install Claude Code or the local model, it downloads the official installers from claude.ai and ollama.com (GitHub) and the model from ollama.com. Those services see your IP address like any download.
+
+## Updates (only if you switch them on or click)
+- With automatic updates on (off by default), ToxiCount asks GitHub (api.github.com) for the latest version shortly after it starts and then every 6 hours, never during a game, and loads a newer setup from GitHub. **Check for updates** and **Update now** do the same once.
+- GitHub sees your IP address and the name and version of the program, like with any download. Nothing about you, your chat or your games is sent. GitHub's privacy statement applies: https://docs.github.com/site-policy/privacy-policies/github-privacy-statement
+- The downloaded setup is kept in `%LOCALAPPDATA%\ToxiCount\updates` until it is installed, and the uninstaller removes that folder.
 
 ## World leaderboard (only if you join)
 - **Shared:** a display name you choose, a random id created on your PC, and per finished game: positive, negative and toxic counts, win or loss, the game and its start time. No Riot ID, no names of other players, no chat texts.
@@ -33,4 +38,4 @@ Shared insults never show who wrote them. If you still find a message of yours a
 ## Contact
 GitHub issues: https://github.com/nicoflbr/ToxiCount/issues
 
-Last change: 2026-12-18
+Last change: 2026-12-29

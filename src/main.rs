@@ -21,6 +21,7 @@ mod server;
 mod setup;
 mod sound;
 mod store;
+mod update;
 
 use eframe::egui;
 use engine::{Shared, State};
@@ -86,6 +87,8 @@ fn main() -> eframe::Result<()> {
         leaderboard::init(&cfg.leaderboard_url);
         let s = shared.clone();
         std::thread::spawn(move || leaderboard::sync_loop(s));
+        let s = shared.clone();
+        std::thread::spawn(move || update::auto_loop(s));
         if cfg.phone_enabled {
             let p = cfg.phone_port;
             std::thread::spawn(move || phone::start(p));
@@ -107,11 +110,17 @@ fn main() -> eframe::Result<()> {
             .with_resizable(false),
         ..Default::default()
     };
-    eframe::run_native(
+    let s = shared.clone();
+    let result = eframe::run_native(
         "ToxiCount",
         options,
         Box::new(move |_cc| Ok(Box::new(Overlay { shared, port: cfg.port, click_through: false, notice_icons: None }))),
-    )
+    );
+    // Closed with Alt+F4.
+    if !update::recording(&s) {
+        update::on_quit();
+    }
+    result
 }
 
 /// Check modes for the setup. Output goes to `check.txt` in the data folder,
@@ -381,6 +390,14 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         }
+        // Looks for a new version, without loading or installing it.
+        "--update-check" => {
+            out += &match update::updater().check() {
+                Ok(Some(v)) => format!("Version {v} is available (this is {}): {}\n", update::VERSION, update::PAGE),
+                Ok(None) => format!("Version {} is the latest version\n", update::VERSION),
+                Err(e) => format!("Update check failed: {e}\n"),
+            };
+        }
         // Checks the connection to the League client.
         // Level and fun badges from the stored games.
         "--level" => {
@@ -413,7 +430,7 @@ fn check_mode(mode: &str, cfg: &config::Config) {
                 }
             }
         },
-        _ => out += "Unknown mode. Available: --setup, --setup-run, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --install-autostart, --remove-autostart, --leaderboard-leave, --extras-summary, --remove-extras, --watch\n",
+        _ => out += "Unknown mode. Available: --setup, --setup-run, --ocr-test, --ocr-test-full, --ocr-replay, --rating-test, --prompt-dump, --client-test, --update-check, --install-autostart, --remove-autostart, --leaderboard-leave, --extras-summary, --remove-extras, --watch\n",
     }
     print!("{out}");
     let _ = std::fs::write(config::data_dir().join("check.txt"), out);
@@ -462,7 +479,8 @@ pub fn install_autostart() -> String {
         copy
     };
     let value = format!("\"{}\" --watch", target.display());
-    let ok = std::process::Command::new("reg")
+    // Hidden: also called by the installer of an automatic update.
+    let ok = install::hidden(&mut std::process::Command::new("reg"))
         .args(["add", r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run", "/v", "ToxiCount", "/t", "REG_SZ", "/d", &value, "/f"])
         .status()
         .map(|s| s.success())
@@ -757,6 +775,11 @@ impl eframe::App for Overlay {
             }
 
             if !in_game {
+                if let Some(version) = update::updater().newer()
+                    && ui.small_button(egui::RichText::new(format!("New version {version}")).color(GOLD)).clicked()
+                {
+                    server::open_at(self.port, "#updates");
+                }
                 ui.horizontal(|ui| {
                     if ui.small_button("Statistics").clicked() {
                         server::open(self.port);
@@ -767,6 +790,9 @@ impl eframe::App for Overlay {
                     if ui.small_button("Quit").clicked() {
                         if let Some(g) = &self.shared.lock().unwrap().current {
                             g.save();
+                        }
+                        if !update::recording(&self.shared) {
+                            update::on_quit();
                         }
                         std::process::exit(0);
                     }

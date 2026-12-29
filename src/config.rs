@@ -77,6 +77,8 @@ pub struct Config {
     pub overlay_y: f32,
     /// Short chime when a badge is unlocked.
     pub badge_sound: bool,
+    /// Look for new versions on GitHub and install them after quitting. Off: no request without a click.
+    pub auto_update: bool,
 }
 
 impl Default for Config {
@@ -105,6 +107,7 @@ impl Default for Config {
             overlay_x: -330.0,
             overlay_y: 40.0,
             badge_sound: true,
+            auto_update: false,
         }
     }
 }

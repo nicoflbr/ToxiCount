@@ -75,6 +75,8 @@ Name: "{autodesktop}\ToxiCount"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon
 [Run]
 ; First start shows the setup window (rating, leaderboard, autostart), then the overlay.
 Filename: "{app}\{#AppExe}"; Parameters: "{code:PrepareParams}"; Description: "{cm:LaunchNow}"; Flags: postinstall nowait skipifsilent
+; "Update now" in the program: start it again.
+Filename: "{app}\{#AppExe}"; Flags: nowait skipifnotsilent; Check: Relaunch
 
 [Code]
 const
@@ -82,6 +84,29 @@ const
 
 var
   RatingPage: TInputOptionWizardPage;
+  Stopped, Installed: Boolean;
+
+function OpenProcess(Access: Cardinal; Inherit: Boolean; Id: Cardinal): THandle; external 'OpenProcess@kernel32.dll stdcall';
+function WaitForSingleObject(Handle: THandle; Milliseconds: Cardinal): Cardinal; external 'WaitForSingleObject@kernel32.dll stdcall';
+function CloseHandle(Handle: THandle): Boolean; external 'CloseHandle@kernel32.dll stdcall';
+
+function Relaunch(): Boolean;
+begin
+  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
+end;
+
+{ An update starts this setup while ToxiCount is about to end: let it finish by itself. }
+procedure WaitForProgram();
+var
+  Handle: THandle;
+begin
+  Handle := OpenProcess($00100000, False, StrToIntDef(ExpandConstant('{param:WAITPID|0}'), 0));
+  if Handle <> 0 then
+  begin
+    WaitForSingleObject(Handle, 30000);
+    CloseHandle(Handle);
+  end;
+end;
 
 function ClaudeReady(): Boolean;
 var
@@ -155,7 +180,9 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
+  WaitForProgram();
   StopToxiCount();
+  Stopped := True;
   Result := '';
 end;
 
@@ -165,8 +192,23 @@ procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
 begin
+  if CurStep = ssPostInstall then
+    Installed := True;
   if (CurStep = ssPostInstall) and RegValueExists(HKCU, RunKey, 'ToxiCount') then
     Exec(AppPath(), '--install-autostart', '', SW_HIDE, ewWaitUntilTerminated, Code);
+end;
+
+{ An update from inside the program that failed: the old version goes on as before. }
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if not Stopped or Installed or not WizardSilent() or not FileExists(AppPath()) then
+    Exit;
+  if RegValueExists(HKCU, RunKey, 'ToxiCount') then
+    Exec(AppPath(), '--watch', '', SW_HIDE, ewNoWait, Code);
+  if Relaunch() then
+    Exec(AppPath(), '', '', SW_SHOWNORMAL, ewNoWait, Code);
 end;
 
 function JoinedLeaderboard(): Boolean;
@@ -215,6 +257,9 @@ begin
   end;
   if CurUninstallStep = usPostUninstall then
   begin
+    { Downloaded updates; the player's data is not in there. }
+    DelTree(ExpandConstant('{localappdata}\ToxiCount\updates'), True, True, True);
+    RemoveDir(ExpandConstant('{localappdata}\ToxiCount'));
     DataDir := ExpandConstant('{#DataDir}');
     if DirExists(DataDir) and not UninstallSilent() then
       if MsgBox(FmtMessage(CustomMessage('AskData'), [DataDir]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
