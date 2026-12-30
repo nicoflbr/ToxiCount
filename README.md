@@ -20,7 +20,7 @@ ToxiCount reads the chat, rates every message and counts the positive, negative 
   <a href="#documentation">Documentation</a>
 </p>
 
-![Statistics page: totals, trend per game, wins vs losses](docs/images/statistics-2.png)
+![Statistics page: totals, trend per game, wins vs losses](docs/images/statistics-3.png)
 
 ## Features
 
@@ -92,11 +92,11 @@ With **Use the local model when Claude is not available** (on by default) nothin
 <br>
 <p align="center"><img src="docs/images/overlay-ingame.png" alt="Overlay after a real game" width="319"></p>
 
-![Game list and details with every rated message](docs/images/game-details-2.png)
+![Game list and details with every rated message](docs/images/game-details-3.png)
 
-![Badges on the statistics page](docs/images/badges-2.png)
+![Badges on the statistics page](docs/images/badges-3.png)
 
-![World leaderboard](docs/images/leaderboard.png)
+![World leaderboard](docs/images/leaderboard-2.png)
 
 *The overlay is from a real game; the other screenshots use made-up demo data.*
 </details>
