@@ -10,7 +10,7 @@ If rating fails, messages stay pending and are rated later.
 
 ## Choosing
 
-Choose in the setup or in the **Rating** section of the statistics page; the page also shows what is installed. Changes take effect within a few seconds, no restart needed. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`, `claude_model`.
+Choose in the setup or under **Settings**, **Rating** on the statistics page; the page also shows what is installed. Changes take effect within a few seconds, no restart needed. In `config.json`: `rating_backend` (`claude` or `ollama`), `rating_fallback`, `ollama_model`, `claude_model`.
 
 **Use the local model when Claude is not available** (on by default): when Claude fails (not signed in, no credit, error, timeout) ToxiCount rates with the local model instead of leaving messages unrated, and tries Claude again after 5 minutes.
 

@@ -15,11 +15,20 @@ A small window, top right by default. Drag it anywhere outside of games; in game
 
 ## Statistics page
 
-`http://127.0.0.1:8770/`, opened with **Statistics** in the overlay or the Start menu. It shows totals, the trend per game, wins vs losses, the top 10 insults (most frequent and most original), badges, the rating choice, the world leaderboard and every game with all its rated messages.
+`http://127.0.0.1:8770/`, opened with **Statistics** in the overlay or the Start menu. The tabs at the top:
+
+| Tab | Shows |
+|---|---|
+| **Overview** | Your level, totals, the trend per game, wins vs losses |
+| **Games** | Every game with all its rated messages |
+| **Insults** | The top 10 insults, most frequent and most original |
+| **Badges** | Milestones, fun and secret badges, sets |
+| **Leaderboard** | The [world leaderboard](#world-leaderboard-opt-in) |
+| **Settings** | Rating choice, updates, reset |
 
 - **Wrong rating?** In the game details, hover a message and pick the right category (+, =, &minus;, tox, or ping for an automated alt-click ping). Counts and badges follow the correction; the model's rating stays visible. Every correction is also written to `Documents\ToxiCount\corrections.jsonl` (message, context, model and your rating), a local test set that is never uploaded.
 - **Ignored pings** are listed under the game (*N pings ignored*); a ping marked by mistake can be turned back into a message there.
-- **Reset statistics** moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
+- **Reset statistics** (under **Settings**) moves all games to `Documents\ToxiCount\games-archive` (nothing is deleted) and starts the counters from zero. Not possible while a game is running.
 
 ## What gets read and counted
 
@@ -37,7 +46,7 @@ Switch it on in the setup, or run `toxicount.exe --install-autostart` once. This
 
 ## Updates
 
-Automatic updates are off until you switch them on, in the setup or under **Updates** on the statistics page. Then ToxiCount looks for a new version on GitHub shortly after it starts and every 6 hours, loads it between games and installs it after you quit (**Quit**, or by itself after League was closed). During a game, from champ select to the post-game lobby, it does nothing. Without internet it tries again later, without a message.
+Automatic updates are off until you switch them on, in the setup or under **Settings**, **Updates** on the statistics page. Then ToxiCount looks for a new version on GitHub shortly after it starts and every 6 hours, loads it between games and installs it after you quit (**Quit**, or by itself after League was closed). During a game, from champ select to the post-game lobby, it does nothing. Without internet it tries again later, without a message.
 
 - **Check for updates** looks right now, also with automatic updates off.
 - **Update now** loads the new version, closes ToxiCount, installs it and starts it again.
@@ -86,7 +95,7 @@ Level 2 needs 200 XP, and each level after that 100 XP more than the one before.
 
 ## World leaderboard (opt-in)
 
-The statistics page has a **World leaderboard** section: most insults collected, highest positive share (from 20 games), longest streak of clean games and most positive messages this week.
+The statistics page has a **Leaderboard** tab: most insults collected, highest positive share (from 20 games), longest streak of clean games and most positive messages this week.
 
 - Taking part is off until you agree and choose a display name, in the setup or on the statistics page.
 - Per finished game only numbers are uploaded: positive, negative and toxic counts, win or loss and the start time. No chat texts, never names of other players, no Riot ID.

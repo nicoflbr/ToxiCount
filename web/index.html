@@ -155,18 +155,40 @@
   #share img { display: block; margin: 0 auto 10px; max-width: 100%; max-height: calc(96vh - 240px); border-radius: 6px; }
   #share .qr-mini { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 8px 0; text-align: left; }
   #share .qr-mini svg.qr { width: 96px; height: 96px; padding: 6px; flex-shrink: 0; } #share .qr-mini p { margin: 2px 0; max-width: 240px; }
+  /* Tabs: one page at a time, the bar stays visible while scrolling. */
+  #tabs { position: sticky; top: 0; z-index: 5; background: var(--bg); border-bottom: 1px solid var(--border); padding: 0 max(28px, calc((100% - 1144px) / 2)); display: flex; flex-wrap: wrap; gap: 0 4px; }
+  #tabs a { padding: 12px 14px 10px; color: var(--muted); text-decoration: none; font: 600 14px var(--display); white-space: nowrap; border-bottom: 2px solid transparent; }
+  #tabs a:hover { color: var(--text); background: var(--hover); }
+  #tabs a.on { color: var(--brand); border-color: var(--brand); }
+  #tabs a:focus-visible, .subtabs button:focus-visible { outline: 2px solid var(--brand); outline-offset: -2px; }
+  html { color-scheme: dark; scrollbar-color: #3a404b transparent; scrollbar-gutter: stable; }
+  main { padding-top: 0; }
+  #updates { scroll-margin-top: 56px; }
+  .subtabs { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 20px; }
+  .subtabs button { background: var(--card); color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 5px 14px; font: 600 13px var(--display); cursor: pointer; }
+  .subtabs button:hover { color: var(--text); } .subtabs button.on { color: var(--brand); border-color: var(--brand); }
+  .subtabs label { margin-left: auto; }
+  /* Games: list and details scroll on their own, so the list stays next to the chat. */
+  @media (min-width: 801px) {
+    .split { align-items: start; }
+    .split > .card { max-height: max(320px, calc(100vh - 260px)); overflow-y: auto; }
+    #game-list th { position: sticky; top: 0; background: var(--card); }
+  }
+  @media (max-width: 800px) { #game-list { max-height: 45vh; overflow-y: auto; } }
 </style>
 </head>
 <body>
 <header><img class="icon" src="/logo.png" alt=""><h1><img src="/wordmark.png" alt="ToxiCount"></h1><span id="status"></span><a class="button" id="update-hint" href="#updates" style="display:none"></a><button id="reveal-hint" style="display:none"></button></header>
+<nav id="tabs"><a href="#overview">Overview</a><a href="#games">Games</a><a href="#insults">Insults</a><a href="#badges">Badges</a><a href="#leaderboard">Leaderboard</a><a href="#settings">Settings</a></nav>
 <main>
+<div class="page" data-page="overview" hidden>
   <section>
     <h2>Your level</h2>
     <div class="card level" id="level"></div>
   </section>
 
   <section>
-    <h2>All games <a class="button" href="/api/export" data-export>Export story</a> <a class="button" href="#" id="phone">Images on phone</a> <a class="button danger" href="#" id="reset">Reset statistics</a></h2>
+    <h2>All games <a class="button" href="/api/export" data-export>Export story</a> <a class="button" href="#" id="phone">Images on phone</a></h2>
     <div class="tiles" id="overall"></div>
   </section>
 
@@ -187,7 +209,22 @@
     <h2>Mood and result</h2>
     <div class="two" id="compare"></div>
   </section>
-
+</div>
+<div class="page" data-page="games" hidden>
+  <section>
+    <h2>Games</h2>
+    <div class="two split">
+      <div class="card" style="padding:0" id="game-list">
+        <table>
+          <thead><tr><th>Date</th><th>Result</th><th>Champion</th><th class="pos">+</th><th class="neg">&minus;</th><th class="tox">Tox</th></tr></thead>
+          <tbody id="list"></tbody>
+        </table>
+      </div>
+      <div class="card" id="detail"><div class="empty">Click a game in the list</div></div>
+    </div>
+  </section>
+</div>
+<div class="page" data-page="insults" hidden>
   <section>
     <h2>Top 10 insults</h2>
     <div class="two">
@@ -195,16 +232,33 @@
       <div class="card"><h3>Most original</h3><div id="original"></div></div>
     </div>
   </section>
+</div>
+<div class="page" data-page="badges" hidden>
+  <div class="subtabs" id="subtabs">
+    <button data-show="milestones">Milestones</button><button data-show="fun">Fun and secret</button><button data-show="sets">Sets</button>
+    <label class="button" title="Short chime when a badge is unlocked, also in game"><input type="checkbox" id="sound"> Sound for new badges</label>
+  </div>
 
-  <section>
-    <h2>Badges <label class="button" title="Short chime when a badge is unlocked, also in game"><input type="checkbox" id="sound"> Sound for new badges</label></h2>
-    <div class="badges" id="badges"></div>
+  <section data-sub="milestones">
+    <h2>Milestones</h2>
+    <div class="badges" id="badge-tiers"></div>
+  </section>
+  <section data-sub="fun">
     <h2 id="fun-head">Fun and secret badges</h2>
     <div class="fun" id="fun"></div>
+  </section>
+  <section data-sub="sets">
     <h2 id="sets-head">Sets</h2>
     <div class="sets" id="sets"></div>
   </section>
-
+</div>
+<div class="page" data-page="leaderboard" hidden>
+  <section>
+    <h2>World leaderboard</h2>
+    <div id="world-board"><div class="card empty">Loading...</div></div>
+  </section>
+</div>
+<div class="page" data-page="settings" hidden>
   <section>
     <h2>Rating</h2>
     <div class="card" id="rating"><div class="empty">Loading...</div></div>
@@ -216,22 +270,11 @@
   </section>
 
   <section>
-    <h2>World leaderboard</h2>
-    <div id="world"><div class="card empty">Loading...</div></div>
+    <h2>Data</h2>
+    <div class="card"><a class="button danger" style="margin-left:0" href="#" id="reset">Reset statistics</a>
+      <span class="muted" style="margin-left:10px">Moves all games to the archive folder and starts from zero.</span></div>
   </section>
-
-  <section>
-    <h2>Games</h2>
-    <div class="two">
-      <div class="card" style="padding:0">
-        <table>
-          <thead><tr><th>Date</th><th>Result</th><th>Champion</th><th class="pos">+</th><th class="neg">&minus;</th><th class="tox">Tox</th></tr></thead>
-          <tbody id="list"></tbody>
-        </table>
-      </div>
-      <div class="card" id="detail"><div class="empty">Click a game in the list</div></div>
-    </div>
-  </section>
+</div>
   <p class="muted" style="font-size:11px;margin:24px 0 8px">ToxiCount isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
 </main>
 <div id="share"><div class="card" id="share-content"></div></div>
@@ -362,7 +405,7 @@ function originalTable(games, empty) {
 
 function drawBadges() {
   const p = badgeProgress(data.games);
-  document.getElementById("badges").innerHTML = BADGE_KINDS.map(k => {
+  document.getElementById("badge-tiers").innerHTML = BADGE_KINDS.map(k => {
     const value = k.value(p), unlocked = k.tiers.filter(t => value >= t), next = k.tiers.find(t => value < t);
     const medals = unlocked.map(t => `<span class="medal" title="${badgeText(k.kind, t)}: click to share" data-badge="${k.kind}-${t}">${badgeSvg(k.kind, t, 52)}</span>`).join("")
       + (next ? `<span title="Next: ${badgeText(k.kind, next)}" style="opacity:.6">${badgeSvg(k.kind, next, 52, true)}</span>` : "");
@@ -442,7 +485,7 @@ function list() {
     const c = count(g);
     return `<tr data-id="${esc(g.id)}" class="${g.id === selected ? "active" : ""}"><td>${dateTime(g.start_ms)}</td><td>${resultPill(g)}</td><td>${esc(g.champion) || '<span class="muted">-</span>'}</td><td class="pos">${c.positive}</td><td class="neg">${c.negative}</td><td class="tox">${c.toxic || ""}</td></tr>`;
   }).join("") : '<tr><td colspan="6" class="empty">No games yet</td></tr>';
-  document.querySelectorAll("#list tr[data-id]").forEach(tr => tr.onclick = () => { selected = tr.dataset.id; draw(); });
+  document.querySelectorAll("#list tr[data-id]").forEach(tr => tr.onclick = () => { selected = tr.dataset.id; draw(); document.getElementById("detail").scrollTop = 0; });
 }
 
 function detail() {
@@ -636,8 +679,8 @@ function showUpdate(u) {
   const first = !update;
   update = u;
   drawUpdate();
-  // Opened from the overlay: the sections above have grown by now.
-  if (first && location.hash === "#updates") setTimeout(() => document.getElementById("updates").scrollIntoView(), 600);
+  // Opened from the overlay: the section above has grown by now.
+  if (first && location.hash === "#updates") setTimeout(showTab, 600);
 }
 function drawUpdate() {
   const u = update, hint = document.getElementById("update-hint");
@@ -698,7 +741,7 @@ async function loadWorld() {
 }
 
 function drawWorld() {
-  const el = document.getElementById("world");
+  const el = document.getElementById("world-board");
   if (!world) { el.innerHTML = '<div class="card empty">Not available</div>'; return; }
   const notSetUp = world.error && world.error.startsWith("not set up");
   let html = "";
@@ -797,7 +840,7 @@ function openReveal() {
   revealItems = (data.reveal || []).slice(0, 12);
   if (!revealItems.length) return;
   revealOpen = true; revealed = new Set();
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", "#" + tab);
   const el = document.getElementById("reveal");
   el.innerHTML = `<h2 class="rv-title">${revealItems.length === 1 ? "A new badge" : revealItems.length + " new badges"}</h2>
     <div class="sub">Click a card to turn it over</div>
@@ -952,6 +995,29 @@ document.querySelector("header h1").addEventListener("click", () => {
     secret("april-fools");
   }
 }
+
+// ---- Tabs: the address decides (#games), so back, reload and links from the overlay work ----
+let tab = "overview";
+function showTab() {
+  const hash = location.hash.slice(1), name = { updates: "settings", reveal: "badges" }[hash] || hash;
+  const pages = [...document.querySelectorAll(".page")];
+  tab = pages.some(p => p.dataset.page === name) ? name : "overview";
+  for (const p of pages) p.hidden = p.dataset.page !== tab;
+  document.querySelectorAll("#tabs a").forEach(a => {
+    const on = a.hash === "#" + tab;
+    a.classList.toggle("on", on);
+    if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+  });
+  if (hash === "updates") document.getElementById("updates").scrollIntoView(); else scrollTo(0, 0);
+}
+function showSub(name) {
+  document.querySelectorAll("[data-sub]").forEach(s => s.hidden = s.dataset.sub !== name);
+  document.querySelectorAll("#subtabs button").forEach(b => { b.classList.toggle("on", b.dataset.show === name); b.setAttribute("aria-pressed", b.dataset.show === name); });
+}
+addEventListener("hashchange", showTab);
+document.getElementById("subtabs").addEventListener("click", e => { if (e.target.dataset.show) showSub(e.target.dataset.show); });
+showSub("milestones");
+showTab();
 
 async function load() {
   try {

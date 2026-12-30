@@ -4,6 +4,10 @@ All notable changes to ToxiCount. The format follows [Keep a Changelog](https://
 
 ## [Unreleased]
 
+### Changed
+- **The statistics page has tabs** instead of one long page: *Overview*, *Games*, *Insults*, *Badges*, *Leaderboard* and *Settings*. The badges are split into milestones, fun and secret badges, and sets. In *Games* the list and the chat scroll separately.
+- *Rating*, *Updates* and *Reset statistics* are now under *Settings*.
+
 ## [1.7.0] - 2026-12-29
 
 ### Added
